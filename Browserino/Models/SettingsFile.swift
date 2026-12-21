@@ -7,13 +7,14 @@ import Foundation
 
 enum SettingsFile {
     static let name = "linkyard-settings.json"
+    static let appDomain = Bundle.main.bundleIdentifier ?? ""
 
     static func isKeptOnThisMac(_ key: String) -> Bool {
         key.hasPrefix("SU") || key == SettingsFolderSync.folderKey || key == AccessibilityPermission.promptedKey
     }
 
-    static func exported(from defaults: UserDefaults) -> [String: Any] {
-        defaults.dictionaryRepresentation().filter { key, value in
+    static func exported(from defaults: UserDefaults, domain: String) -> [String: Any] {
+        (defaults.persistentDomain(forName: domain) ?? [:]).filter { key, value in
             !isKeptOnThisMac(key) &&
             !key.contains("NS") &&
             !key.contains("com.apple.") &&
@@ -31,11 +32,19 @@ enum SettingsFile {
         }
     }
 
-    static func read(from url: URL) throws -> [String: Any] {
-        guard let settings = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any] else {
+    static func encoded(_ settings: [String: Any]) throws -> Data {
+        try JSONSerialization.data(withJSONObject: settings, options: [.prettyPrinted, .sortedKeys])
+    }
+
+    static func decoded(_ data: Data) throws -> [String: Any] {
+        guard let settings = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw CocoaError(.fileReadCorruptFile)
         }
         return settings
+    }
+
+    static func read(from url: URL) throws -> [String: Any] {
+        try decoded(Data(contentsOf: url))
     }
 
     static func apply(_ settings: [String: Any], to defaults: UserDefaults) {
@@ -43,15 +52,24 @@ enum SettingsFile {
             defaults.set(value, forKey: key)
         }
     }
+
+    static func replace(with settings: [String: Any], in defaults: UserDefaults, domain: String) {
+        let current = exported(from: defaults, domain: domain)
+        for key in current.keys where settings[key] == nil {
+            defaults.removeObject(forKey: key)
+        }
+        apply(settings.filter { key, value in (current[key] as AnyObject?)?.isEqual(value) != true }, to: defaults)
+    }
 }
 
 final class SettingsFolderSync: ObservableObject {
-    static let shared = SettingsFolderSync(defaults: .standard)
+    static let shared = SettingsFolderSync(defaults: .standard, domain: SettingsFile.appDomain)
     static let folderKey = "settingsFolderPath"
 
     @Published private(set) var folder: URL?
 
     private let defaults: UserDefaults
+    private let domain: String
     private let writeDelay: TimeInterval
     private var defaultsObserver: NSObjectProtocol?
 
@@ -62,8 +80,9 @@ final class SettingsFolderSync: ObservableObject {
     private var fileSource: DispatchSourceFileSystemObject?
     private var writes = 0
 
-    init(defaults: UserDefaults, writeDelay: TimeInterval = 1) {
+    init(defaults: UserDefaults, domain: String, writeDelay: TimeInterval = 1) {
         self.defaults = defaults
+        self.domain = domain
         self.writeDelay = writeDelay
     }
 
@@ -119,7 +138,11 @@ final class SettingsFolderSync: ObservableObject {
         }
         queue.async { [self] in
             self.file = file
-            watch(folder)
+            folderSource = makeSource(for: folder, events: .write) { [weak self] in
+                self?.watchFile()
+                self?.applyFile()
+            }
+            watchFile()
             if FileManager.default.fileExists(atPath: file.path) {
                 applyFile()
             } else {
@@ -143,13 +166,12 @@ final class SettingsFolderSync: ObservableObject {
         guard let file else {
             return
         }
-        let settings = SettingsFile.exported(from: defaults)
+        let settings = SettingsFile.exported(from: defaults, domain: domain)
         if let current = try? SettingsFile.read(from: file), NSDictionary(dictionary: current).isEqual(to: settings) {
             return
         }
         do {
-            let data = try JSONSerialization.data(withJSONObject: settings, options: [.prettyPrinted, .sortedKeys])
-            try data.write(to: file, options: .atomic)
+            try SettingsFile.encoded(settings).write(to: file, options: .atomic)
             writes += 1
         } catch {
             print("Couldn't write \(file.path): \(error.localizedDescription)")
@@ -158,7 +180,7 @@ final class SettingsFolderSync: ObservableObject {
 
     private func applyFile() {
         guard let file, let settings = try? SettingsFile.read(from: file),
-              !NSDictionary(dictionary: settings).isEqual(to: SettingsFile.exported(from: defaults))
+              !NSDictionary(dictionary: settings).isEqual(to: SettingsFile.exported(from: defaults, domain: domain))
         else {
             return
         }
@@ -166,28 +188,14 @@ final class SettingsFolderSync: ObservableObject {
             guard folder?.appendingPathComponent(SettingsFile.name).path == file.path else {
                 return
             }
-            for key in SettingsFile.exported(from: defaults).keys where settings[key] == nil {
-                defaults.removeObject(forKey: key)
-            }
-            SettingsFile.apply(settings, to: defaults)
+            SettingsFile.replace(with: settings, in: defaults, domain: domain)
         }
-    }
-
-    private func watch(_ folder: URL) {
-        folderSource = makeSource(for: folder, events: .write) { [weak self] _ in
-            self?.watchFile()
-            self?.applyFile()
-        }
-        watchFile()
     }
 
     private func watchFile() {
         fileSource?.cancel()
         fileSource = file.flatMap { file in
-            makeSource(for: file, events: [.write, .extend, .delete, .rename]) { [weak self] events in
-                if !events.isDisjoint(with: [.delete, .rename]) {
-                    self?.watchFile()
-                }
+            makeSource(for: file, events: [.write, .extend]) { [weak self] in
                 self?.applyFile()
             }
         }
@@ -196,18 +204,14 @@ final class SettingsFolderSync: ObservableObject {
     private func makeSource(
         for url: URL,
         events: DispatchSource.FileSystemEvent,
-        handler: @escaping (DispatchSource.FileSystemEvent) -> Void
+        handler: @escaping () -> Void
     ) -> DispatchSourceFileSystemObject? {
         let descriptor = open(url.path, O_EVTONLY)
         guard descriptor >= 0 else {
             return nil
         }
         let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor, eventMask: events, queue: queue)
-        source.setEventHandler { [weak source] in
-            if let source {
-                handler(source.data)
-            }
-        }
+        source.setEventHandler(handler: handler)
         source.setCancelHandler {
             close(descriptor)
         }

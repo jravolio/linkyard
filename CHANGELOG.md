@@ -10,6 +10,7 @@ Linkyard is a modified version of [Browserino](https://github.com/AlexStrNik/Bro
 
 ### Changed
 - Export, Reset and the settings folder leave out whether Linkyard has asked for Accessibility on this Mac, so a Mac that gets your settings from another one still asks for it.
+- Export writes only Linkyard's own settings, with its keys sorted. It used to pick up a few macOS settings, such as key repeat, which Import then set for Linkyard alone.
 
 ## 1.3.2 - 2026-10-31
 

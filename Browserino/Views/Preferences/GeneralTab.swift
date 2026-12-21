@@ -19,16 +19,14 @@ struct SettingsDocument: FileDocument {
     }
     
     init(configuration: ReadConfiguration) throws {
-        guard let data = configuration.file.regularFileContents,
-              let jsonObject = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+        guard let data = configuration.file.regularFileContents else {
             throw CocoaError(.fileReadCorruptFile)
         }
-        self.settings = jsonObject
+        self.settings = try SettingsFile.decoded(data)
     }
     
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        let data = try JSONSerialization.data(withJSONObject: settings, options: .prettyPrinted)
-        return .init(regularFileWithContents: data)
+        .init(regularFileWithContents: try SettingsFile.encoded(settings))
     }
 }
 
@@ -51,7 +49,7 @@ struct GeneralTab: View {
     }
     
     func exportSettings() {
-        exportDocument = SettingsDocument(settings: SettingsFile.exported(from: .standard))
+        exportDocument = SettingsDocument(settings: SettingsFile.exported(from: .standard, domain: SettingsFile.appDomain))
         showingExportPicker = true
     }
     
