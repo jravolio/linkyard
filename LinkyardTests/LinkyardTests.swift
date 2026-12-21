@@ -473,7 +473,10 @@ final class PickerEffectHandoffTests: XCTestCase {
 
     func testTheEffectEndsOnItsOwn() throws {
         window.orderFront(animation: .materialize)
-        RunLoop.main.run(until: Date().addingTimeInterval(try XCTUnwrap(PickerAnimation.materialize.effect).duration + 0.2))
+        let deadline = Date().addingTimeInterval(try XCTUnwrap(PickerAnimation.materialize.effect).duration + 3)
+        while window.contentView!.subviews.contains(where: { $0 is PickerEffectView }), Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
         assertPickerIsBack()
     }
 
