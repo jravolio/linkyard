@@ -35,16 +35,7 @@ struct PromptView: View {
     @AppStorage("shortcuts") private var shortcuts: [String: String] = [:]
     @AppStorage("pickerGroups") private var pickerGroups: [String: String] = [:]
     @AppStorage("pickerGroupOrder") private var pickerGroupOrder: [String] = []
-    @AppStorage("chromeProfiles") private var chromeProfiles: [ChromeProfile] = []
-    @AppStorage("chromeProfilesEnabled") private var chromeProfilesEnabled: Bool = true
-    @AppStorage("arcProfiles") private var arcProfiles: [ChromeProfile] = []
-    @AppStorage("arcProfilesEnabled") private var arcProfilesEnabled: Bool = true
-    @AppStorage("diaProfiles") private var diaProfiles: [ChromeProfile] = []
-    @AppStorage("diaProfilesEnabled") private var diaProfilesEnabled: Bool = true
-    @AppStorage("zenProfiles") private var zenProfiles: [ChromeProfile] = []
-    @AppStorage("zenProfilesEnabled") private var zenProfilesEnabled: Bool = true
-    @AppStorage("heliumProfiles") private var heliumProfiles: [ChromeProfile] = []
-    @AppStorage("heliumProfilesEnabled") private var heliumProfilesEnabled: Bool = true
+    var browserProfiles = BrowserProfiles()
 
     @AppStorage("copy_closeAfterCopy") private var closeAfterCopy: Bool = false
     @AppStorage("copy_alternativeShortcut") private var alternativeShortcut: Bool = false
@@ -74,23 +65,6 @@ struct PromptView: View {
         BrowserUtil.firstCopyOfEachBrowser(browsers, hidden: hiddenBrowsers).filter { !hiddenBrowsers.contains($0) }
     }
 
-    private func profileSettings(for bundleID: String) -> (profiles: [ChromeProfile], enabled: Bool)? {
-        switch bundleID {
-        case ChromiumProfileUtil.chromeBundleID:
-            return (chromeProfiles, chromeProfilesEnabled)
-        case ChromiumProfileUtil.arcBundleID:
-            return (arcProfiles, arcProfilesEnabled)
-        case ChromiumProfileUtil.diaBundleID:
-            return (diaProfiles, diaProfilesEnabled)
-        case ChromiumProfileUtil.zenBundleID:
-            return (zenProfiles, zenProfilesEnabled)
-        case ChromiumProfileUtil.heliumBundleID:
-            return (heliumProfiles, heliumProfilesEnabled)
-        default:
-            return nil
-        }
-    }
-
     var pickerBrowserItems: [PickerBrowserItem] {
         var items: [PickerBrowserItem] = []
 
@@ -98,7 +72,7 @@ struct PromptView: View {
             guard let bundle = Bundle(url: browser) else { continue }
             let bundleID = bundle.bundleIdentifier ?? ""
 
-            if let settings = profileSettings(for: bundleID), settings.enabled {
+            if let settings = browserProfiles.settings(for: bundleID), settings.enabled {
                 let visibleProfiles = settings.profiles.filter { !$0.isHidden }
                 if !visibleProfiles.isEmpty {
                     for profile in visibleProfiles {
@@ -136,7 +110,9 @@ struct PromptView: View {
     }
 
     private func pickerRows(from items: [PickerBrowserItem]) -> [PickerRow] {
-        let identityRows = PickerLayout.identityRows(from: items, order: pickerGroupOrder)
+        let identityRows = PickerLayout.identityRows(
+            from: items, order: pickerGroupOrder, savedProfiles: browserProfiles.byBundleID, groups: pickerGroups
+        )
         let appRows = appsForUrls.map { index, app in
             PickerRow(
                 id: "app::\(index)",
@@ -209,7 +185,7 @@ struct PromptView: View {
     }
 
     private func prepareForLink() {
-        ChromiumProfileUtil.refreshArcProfilesIfNeeded($arcProfiles, shortcuts: $shortcuts)
+        ChromiumProfileUtil.refreshArcProfilesIfNeeded(browserProfiles.$arcProfiles, shortcuts: $shortcuts)
         selectedRowID = nil
         selectedColumn = nil
         focused = true
@@ -576,7 +552,10 @@ enum PickerLayout {
         return browserOrder.filter { present.contains($0) }
     }
 
-    static func identityRows(from items: [PickerBrowserItem], order: [String]) -> [PickerRow] {
+    static func identityRows(
+        from items: [PickerBrowserItem], order: [String],
+        savedProfiles: @autoclosure () -> [String: [ChromeProfile]] = [:], groups: [String: String] = [:]
+    ) -> [PickerRow] {
         var rows: [PickerRow] = []
         var rowIndexByGroup: [String: Int] = [:]
 
@@ -601,6 +580,21 @@ enum PickerLayout {
                 iconAppURL: item.appURL,
                 cells: [column: item]
             ))
+        }
+
+        // A hidden browser can still own the identity’s logo. Visible profiles always take priority.
+        guard rowIndexByGroup.values.contains(where: { rows[$0].iconPath == nil }) else { return rows }
+        let saved = savedProfiles()
+        for bundleID in saved.keys.sorted() {
+            for profile in saved[bundleID] ?? [] {
+                guard let path = profile.iconPath else { continue }
+                let id = ChromiumProfileUtil.profileID(bundleID, profile.selectionID)
+                guard let key = groupKey(groups[id] ?? profile.displayName), !key.isEmpty,
+                      let index = rowIndexByGroup[key], rows[index].iconPath == nil,
+                      rows[index].cells[bundleID] == nil,
+                      ProfileImageCache.image(atPath: path) != nil else { continue }
+                rows[index].iconPath = path
+            }
         }
 
         return rows

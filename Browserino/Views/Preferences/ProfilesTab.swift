@@ -7,54 +7,84 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ProfilesTab: View {
-    @AppStorage("chromeProfiles") private var chromeProfiles: [ChromeProfile] = []
-    @AppStorage("chromeProfilesEnabled") private var chromeProfilesEnabled: Bool = true
-    @AppStorage("arcProfiles") private var arcProfiles: [ChromeProfile] = []
-    @AppStorage("arcProfilesEnabled") private var arcProfilesEnabled: Bool = true
-    @AppStorage("diaProfiles") private var diaProfiles: [ChromeProfile] = []
-    @AppStorage("diaProfilesEnabled") private var diaProfilesEnabled: Bool = true
-    @AppStorage("zenProfiles") private var zenProfiles: [ChromeProfile] = []
-    @AppStorage("zenProfilesEnabled") private var zenProfilesEnabled: Bool = true
-    @AppStorage("heliumProfiles") private var heliumProfiles: [ChromeProfile] = []
-    @AppStorage("heliumProfilesEnabled") private var heliumProfilesEnabled: Bool = true
+    @AppStorage("browsers") private var browsers: [URL] = []
+    var browserProfiles = BrowserProfiles()
+    @State private var discovered: [ChromiumProfileSource] = []
 
     var body: some View {
         SettingsForm {
-            ProfileSourceSection(
-                source: ChromiumProfileUtil.chromeSource,
-                profiles: $chromeProfiles,
-                profilesEnabled: $chromeProfilesEnabled
-            )
+            ForEach(ChromiumProfileUtil.profileSources + discovered, id: \.bundleID) { source in
+                let stored = browserProfiles.bindings(for: source.bundleID)
+                ProfileSourceSection(source: source, profiles: stored.profiles, profilesEnabled: stored.enabled)
+            }
 
-            ProfileSourceSection(
-                source: ChromiumProfileUtil.arcSource,
-                profiles: $arcProfiles,
-                profilesEnabled: $arcProfilesEnabled
-            )
-
-            ProfileSourceSection(
-                source: ChromiumProfileUtil.diaSource,
-                profiles: $diaProfiles,
-                profilesEnabled: $diaProfilesEnabled,
-                note: "Linkyard asks Dia for its profiles while Dia is running. Keep the names the same as in Dia."
-            )
-
-            ProfileSourceSection(
-                source: ChromiumProfileUtil.zenSource,
-                profiles: $zenProfiles,
-                profilesEnabled: $zenProfilesEnabled,
-                note: "Opening a container needs the “Open external links in a container” add-on in Zen."
-            )
-
-            ProfileSourceSection(
-                source: ChromiumProfileUtil.heliumSource,
-                profiles: $heliumProfiles,
-                profilesEnabled: $heliumProfilesEnabled
-            )
+            ForEach(ChromiumProfileUtil.nativeSources, id: \.bundleID) { source in
+                if let app = ChromiumProfileUtil.appURL(for: source) {
+                    NativeProfilesSection(source: source, app: app)
+                }
+            }
 
             Section {
             } footer: {
                 Text("Click a profile's icon to give it a logo. Profiles with the same name in different browsers share one row in the picker.")
+            }
+        }
+        .task(id: browsers) {
+            let apps = BrowserUtil.firstCopyOfEachBrowser(browsers)
+            let saved = apps.compactMap(browserProfiles.savedSource(for:))
+            let found = await Task.detached {
+                apps.compactMap { ChromiumProfileUtil.additionalSource(for: $0) }
+            }.value
+            if !Task.isCancelled {
+                let foundIDs = Set(found.map(\.bundleID))
+                discovered = found + saved.filter { !foundIDs.contains($0.bundleID) }
+            }
+        }
+    }
+}
+
+/// Safari and Search own link routing. Never offer their names as selectable targets.
+private struct NativeProfilesSection: View {
+    let source: ChromiumProfileSource
+    let app: URL
+    @State private var names: [String]?
+    @State private var detecting = false
+
+    var body: some View {
+        Section {
+            if let names {
+                if names.isEmpty {
+                    Text("No \(source.profileLabel) found. Check that Linkyard can read \(source.displayName)’s data.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(names.indices, id: \.self) { Text(names[$0]) }
+                }
+            }
+            if source.bundleID == "com.apple.Safari" {
+                Text("In Safari → Settings → Websites → Open Links With Profile, choose a profile for each website.")
+            } else {
+                Text("In Search → Settings → Spaces & Pins, turn on “Ask which space for links from other apps” or send sites to specific spaces.")
+            }
+            Button("Open \(source.displayName)") { NSWorkspace.shared.open(app) }
+        } header: {
+            HStack(spacing: 6) {
+                ProfileIcon(appPath: app.path, size: 16)
+                Text(source.displayName).settingsItem(SettingsItemID.profiles(source))
+                Spacer()
+                Button {
+                    detecting = true
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        let found = ChromiumProfileUtil.detectProfiles(for: source).map(\.displayName)
+                        DispatchQueue.main.async {
+                            names = found
+                            detecting = false
+                        }
+                    }
+                } label: {
+                    Label("Detect", systemImage: "arrow.clockwise")
+                }
+                .accessibilityLabel("Detect \(source.displayName) \(source.profileLabel)")
+                .disabled(detecting)
             }
         }
     }
@@ -65,10 +95,18 @@ private struct ProfileSourceSection: View {
 
     @Binding var profiles: [ChromeProfile]
     @Binding var profilesEnabled: Bool
-    var note: String? = nil
+    private var note: String? {
+        switch source.kind {
+        case .dia: return "Linkyard asks Dia for its profiles while Dia is running. Keep the names the same as in Dia."
+        case .zenContainers: return "Opening a container needs the “Open external links in a container” add-on in Zen."
+        case .ardia: return "Opening links in a profile requires Command Line in Ardia’s plugin settings."
+        default: return nil
+        }
+    }
 
     @AppStorage("shortcuts") private var shortcuts: [String: String] = [:]
 
+    @State private var isDetecting = false
     @State private var hasDetected = false
 
     private var appURL: URL? {
@@ -80,14 +118,20 @@ private struct ProfileSourceSection: View {
     }
 
     private func detectProfiles() {
-        let refreshedProfiles = ChromiumProfileUtil.refreshProfiles(for: source, existing: profiles)
-        shortcuts = ChromiumProfileUtil.migrateShortcuts(
-            shortcuts,
-            for: source,
-            profiles: refreshedProfiles
-        )
-        profiles = refreshedProfiles
         hasDetected = true
+        guard !isDetecting else { return }
+        isDetecting = true
+        DispatchQueue.global(qos: .userInitiated).async {
+            let detected = ChromiumProfileUtil.detectProfiles(for: source)
+            DispatchQueue.main.async {
+                isDetecting = false
+                // Keep saved names and shortcuts when a session is being rewritten or macOS denies access.
+                if detected.isEmpty && (source.kind == .ardia || source.kind == .firefox || source.localStatePath.isEmpty) { return }
+                let refreshed = ChromiumProfileUtil.mergeProfiles(existing: profiles, detected: detected, source: source)
+                shortcuts = ChromiumProfileUtil.migrateShortcuts(shortcuts, for: source, profiles: refreshed)
+                profiles = refreshed
+            }
+        }
     }
 
     /// List rows must have IDs unique across every section; Dia and Zen can both have a "Personal" profile.
@@ -134,7 +178,7 @@ private struct ProfileSourceSection: View {
                             .labelsHidden()
                             .frame(maxWidth: 180)
 
-                        if profile.arcSpaceID != nil || profile.directoryName != profile.displayName {
+                        if source.kind != .ardia && source.kind != .firefox && (profile.arcSpaceID != nil || profile.directoryName != profile.displayName) {
                             Text(profile.arcSpaceID != nil ? "\(profile.directoryName) space" : profile.directoryName)
                                 .font(.caption.monospaced())
                                 .foregroundStyle(.secondary)
@@ -164,6 +208,8 @@ private struct ProfileSourceSection: View {
                     } label: {
                         Label("Detect", systemImage: "arrow.clockwise")
                     }
+                    .accessibilityLabel("Detect \(source.displayName) \(source.profileLabel)")
+                    .disabled(isDetecting)
                     .help("Look for \(source.profileLabel) again")
                 }
             } footer: {
