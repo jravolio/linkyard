@@ -200,42 +200,27 @@ final class RuleMatchingTests: XCTestCase {
 }
 
 final class UninstalledRuleAppTests: XCTestCase {
-    private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("linkyard-rules-\(UUID().uuidString)")
-    private var installed: URL { folder.appendingPathComponent("Browser.app") }
-    private var uninstalled: URL { folder.appendingPathComponent("Not Installed.app") }
+    private let browser = URL(fileURLWithPath: "/Applications/Safari.app")
+    private let uninstalled = URL(fileURLWithPath: "/Applications/Not Installed.app")
 
-    override func setUpWithError() throws {
-        try FileManager.default.createDirectory(at: installed, withIntermediateDirectories: true)
-    }
-
-    override func tearDown() {
-        try? FileManager.default.removeItem(at: folder)
-    }
-
-    func testARuleWhoseAppIsGoneHandsTheLinkToTheNextRule() {
+    func testARuleWhoseAppIsGoneHandsTheLinkToTheNextRuleWithoutReadingTheWindowTitle() {
         var titleReads = 0
-        let rules = [
-            Rule(regex: ".*", app: uninstalled, sourceWindowTitleRegex: "Acme"),
-            Rule(regex: ".*", app: installed),
-        ]
-
-        let rule = rules.firstMatch(for: "https://example.com", sourceBundleID: nil, windowTitle: {
+        let readTitle = { () -> String? in
             titleReads += 1
             return "Acme - Slack"
-        })
+        }
+        let rules = [
+            Rule(regex: ".*", app: uninstalled, sourceWindowTitleRegex: "Acme"),
+            Rule(regex: ".*", app: browser),
+        ]
 
-        XCTAssertEqual(rule?.app, installed)
+        XCTAssertFalse(rules[0].matches("https://example.com", sourceBundleID: nil, windowTitle: readTitle))
+        XCTAssertEqual(rules.first { $0.matches("https://example.com", sourceBundleID: nil, windowTitle: readTitle) }, rules[1])
         XCTAssertEqual(titleReads, 0)
     }
 
-    func testALinkOpensThePickerWhenTheOnlyMatchingRulesAppIsGone() {
-        let rules = [Rule(regex: ".*", app: uninstalled)]
-
-        XCTAssertNil(rules.firstMatch(for: "https://example.com", sourceBundleID: nil, windowTitle: { nil }))
-    }
-
     func testARuleForLinksFromAnAppThatIsGoneNeverMatches() {
-        let rule = Rule(regex: ".*", app: installed, sourceApp: uninstalled)
+        let rule = Rule(regex: ".*", app: browser, sourceApp: uninstalled)
 
         XCTAssertFalse(rule.matches("https://example.com", sourceBundleID: "com.apple.TextEdit", windowTitle: { nil }))
         XCTAssertFalse(rule.matches("https://example.com", sourceBundleID: nil, windowTitle: { nil }))

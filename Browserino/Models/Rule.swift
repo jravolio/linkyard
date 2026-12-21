@@ -55,9 +55,3 @@ extension Rule {
         return true
     }
 }
-
-extension Array where Element == Rule {
-    func firstMatch(for urlString: String, sourceBundleID: String?, windowTitle: () -> String?) -> Rule? {
-        first { $0.matches(urlString, sourceBundleID: sourceBundleID, windowTitle: windowTitle) }
-    }
-}
