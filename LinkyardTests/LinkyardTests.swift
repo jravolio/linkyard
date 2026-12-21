@@ -1,4 +1,5 @@
 import Metal
+import SwiftUI
 import XCTest
 @testable import Linkyard
 
@@ -817,7 +818,7 @@ final class SettingsBackupTests: XCTestCase {
         defaults.set(Date(), forKey: "SULastCheckTime")
         defaults.set(false, forKey: "SUEnableAutomaticChecks")
 
-        let settings = GeneralTab.exportedSettings(from: defaults)
+        let settings = SettingsFile.exported(from: defaults)
         XCTAssertEqual(settings["rules"] as? String, "[]")
         XCTAssertNil(settings["SULastCheckTime"])
         XCTAssertNil(settings["SUEnableAutomaticChecks"])
@@ -870,5 +871,278 @@ final class BrowserinoImportTests: XCTestCase {
 
         BrowserinoImport.importIfNeeded(into: defaults, from: browserinoName)
         XCTAssertEqual(defaults.string(forKey: "browsers"), #"["file:///Applications/Zen.app/"]"#)
+    }
+}
+
+final class SettingsFolderSyncTests: XCTestCase {
+    private var folder: URL!
+    private var suites: [(name: String, defaults: UserDefaults)] = []
+    private var syncs: [SettingsFolderSync] = []
+
+    private var file: URL { folder.appendingPathComponent(SettingsFile.name) }
+
+    override func setUpWithError() throws {
+        folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("linkyard-tests-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("Linkyard", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() {
+        syncs.forEach { $0.stop() }
+        suites.forEach { $0.defaults.removePersistentDomain(forName: $0.name) }
+        try? FileManager.default.removeItem(at: folder.deletingLastPathComponent())
+    }
+
+    private func makeDefaults() throws -> UserDefaults {
+        let name = "linkyard-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        suites.append((name, defaults))
+        return defaults
+    }
+
+    private func makeSync(_ defaults: UserDefaults) -> SettingsFolderSync {
+        let sync = SettingsFolderSync(defaults: defaults, writeDelay: 0.2)
+        syncs.append(sync)
+        return sync
+    }
+
+    private func fileSettings() -> [String: Any]? {
+        try? SettingsFile.read(from: file)
+    }
+
+    private func writeFile(_ settings: [String: Any], atomically: Bool = true) throws {
+        let data = try JSONSerialization.data(withJSONObject: settings, options: [.prettyPrinted, .sortedKeys])
+        try data.write(to: file, options: atomically ? .atomic : [])
+    }
+
+    private func waitUntil(file: StaticString = #filePath, line: UInt = #line, _ condition: () -> Bool) {
+        let deadline = Date().addingTimeInterval(5)
+        while !condition(), Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        XCTAssertTrue(condition(), "Timed out", file: file, line: line)
+    }
+
+    private func settle() {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+    }
+
+    func testChoosingAnEmptyFolderWritesTheSettingsThere() throws {
+        let defaults = try makeDefaults()
+        defaults.set(#"[{"regex":"acme.com"}]"#, forKey: "rules")
+        let sync = makeSync(defaults)
+
+        sync.choose(folder)
+        waitUntil { self.fileSettings() != nil }
+        XCTAssertEqual(fileSettings()?["rules"] as? String, #"[{"regex":"acme.com"}]"#)
+        XCTAssertEqual(sync.folder, folder)
+        XCTAssertEqual(defaults.string(forKey: SettingsFolderSync.folderKey), folder.path)
+        settle()
+        XCTAssertEqual(sync.writeCount, 1)
+    }
+
+    func testChoosingAFolderThatHasTheFileLoadsIt() throws {
+        let otherMac = try makeDefaults()
+        otherMac.set(#"[{"regex":"northwind.com"}]"#, forKey: "rules")
+        otherMac.set(false, forKey: "apps_atTop")
+        try writeFile(SettingsFile.exported(from: otherMac))
+        let defaults = try makeDefaults()
+        defaults.set(#"[{"regex":"acme.com"}]"#, forKey: "rules")
+        defaults.set("glow", forKey: "prompt_animation")
+        let sync = makeSync(defaults)
+
+        sync.choose(folder)
+        waitUntil { defaults.string(forKey: "rules") == #"[{"regex":"northwind.com"}]"# }
+        XCTAssertEqual(defaults.object(forKey: "apps_atTop") as? Bool, false)
+        XCTAssertNil(defaults.object(forKey: "prompt_animation"))
+        settle()
+        XCTAssertEqual(sync.writeCount, 0)
+        XCTAssertEqual(fileSettings()?["rules"] as? String, #"[{"regex":"northwind.com"}]"#)
+    }
+
+    func testSettingsChangesAreWrittenOnceTheyStopComing() throws {
+        let defaults = try makeDefaults()
+        let sync = makeSync(defaults)
+        sync.choose(folder)
+        waitUntil { sync.writeCount == 1 }
+
+        defaults.set(#"[{"regex":"acme.com"}]"#, forKey: "rules")
+        defaults.set(true, forKey: "copy_closeAfterCopy")
+        defaults.set("fade", forKey: "prompt_animation")
+        XCTAssertEqual(sync.writeCount, 1)
+        waitUntil { sync.writeCount == 2 }
+        settle()
+        XCTAssertEqual(sync.writeCount, 2)
+        XCTAssertEqual(fileSettings()?["rules"] as? String, #"[{"regex":"acme.com"}]"#)
+        XCTAssertEqual(fileSettings()?["copy_closeAfterCopy"] as? Bool, true)
+        XCTAssertEqual(fileSettings()?["prompt_animation"] as? String, "fade")
+    }
+
+    func testAFileSwappedInIsAppliedWithoutBeingWrittenBack() throws {
+        let defaults = try makeDefaults()
+        defaults.set("[]", forKey: "rules")
+        let sync = makeSync(defaults)
+        sync.choose(folder)
+        waitUntil { sync.writeCount == 1 }
+
+        var settings = try XCTUnwrap(fileSettings())
+        settings["rules"] = #"[{"regex":"northwind.com"}]"#
+        try writeFile(settings)
+        waitUntil { defaults.string(forKey: "rules") == #"[{"regex":"northwind.com"}]"# }
+        settle()
+        XCTAssertEqual(sync.writeCount, 1)
+    }
+
+    func testAFileRewrittenInPlaceAfterASwapIsApplied() throws {
+        let defaults = try makeDefaults()
+        defaults.set("[]", forKey: "rules")
+        let sync = makeSync(defaults)
+        sync.choose(folder)
+        waitUntil { sync.writeCount == 1 }
+
+        var settings = try XCTUnwrap(fileSettings())
+        settings["rules"] = #"[{"regex":"northwind.com"}]"#
+        try writeFile(settings)
+        waitUntil { defaults.string(forKey: "rules") == #"[{"regex":"northwind.com"}]"# }
+
+        let swappedIn = try FileManager.default.attributesOfItem(atPath: file.path)[.systemFileNumber] as? Int
+        settings["rules"] = #"[{"regex":"acme.com"}]"#
+        try writeFile(settings, atomically: false)
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: file.path)[.systemFileNumber] as? Int, swappedIn)
+        waitUntil { defaults.string(forKey: "rules") == #"[{"regex":"acme.com"}]"# }
+        settle()
+        XCTAssertEqual(sync.writeCount, 1)
+    }
+
+    func testTheFolderStaysOnThisMac() throws {
+        let defaults = try makeDefaults()
+        let sync = makeSync(defaults)
+        sync.choose(folder)
+        waitUntil { sync.writeCount == 1 }
+        XCTAssertNil(fileSettings()?[SettingsFolderSync.folderKey])
+        XCTAssertNil(SettingsFile.exported(from: defaults)[SettingsFolderSync.folderKey])
+
+        try writeFile([SettingsFolderSync.folderKey: "/Volumes/Northwind", "rules": "[]"])
+        waitUntil { defaults.string(forKey: "rules") == "[]" }
+        XCTAssertEqual(defaults.string(forKey: SettingsFolderSync.folderKey), folder.path)
+
+        GeneralTab.resetSettings(in: defaults)
+        XCTAssertEqual(defaults.string(forKey: SettingsFolderSync.folderKey), folder.path)
+    }
+
+    func testStopEndsTheSyncBothWays() throws {
+        let defaults = try makeDefaults()
+        defaults.set("[]", forKey: "rules")
+        let sync = makeSync(defaults)
+        sync.choose(folder)
+        waitUntil { sync.writeCount == 1 }
+
+        sync.stop()
+        XCTAssertNil(sync.folder)
+        XCTAssertNil(defaults.object(forKey: SettingsFolderSync.folderKey))
+        try writeFile(["rules": #"[{"regex":"northwind.com"}]"#])
+        defaults.set(true, forKey: "apps_atTop")
+        settle()
+        XCTAssertEqual(defaults.string(forKey: "rules"), "[]")
+        XCTAssertNil(fileSettings()?["apps_atTop"])
+        XCTAssertEqual(sync.writeCount, 1)
+    }
+
+    func testAtLaunchTheFileWins() throws {
+        let otherMac = try makeDefaults()
+        otherMac.set(#"[{"regex":"northwind.com"}]"#, forKey: "rules")
+        try writeFile(SettingsFile.exported(from: otherMac))
+        let defaults = try makeDefaults()
+        defaults.set(#"[{"regex":"acme.com"}]"#, forKey: "rules")
+        defaults.set(folder.path, forKey: SettingsFolderSync.folderKey)
+        let sync = makeSync(defaults)
+
+        sync.resume()
+        XCTAssertEqual(sync.folder?.path, folder.path)
+        waitUntil { defaults.string(forKey: "rules") == #"[{"regex":"northwind.com"}]"# }
+        settle()
+        XCTAssertEqual(sync.writeCount, 0)
+    }
+
+    func testARuleAddedOnOneMacReachesTheOtherThroughTheFile() throws {
+        let personal = try makeDefaults()
+        personal.set(#"[{"regex":"acme.com"}]"#, forKey: "rules")
+        personal.set(false, forKey: "apps_atTop")
+        let work = try makeDefaults()
+        work.set("[]", forKey: "rules")
+        let personalSync = makeSync(personal)
+        let workSync = makeSync(work)
+
+        personalSync.choose(folder)
+        waitUntil { personalSync.writeCount == 1 }
+        workSync.choose(folder)
+        waitUntil { work.string(forKey: "rules") == #"[{"regex":"acme.com"}]"# }
+
+        personal.set(#"[{"regex":"acme.com"},{"regex":"northwind.com"}]"#, forKey: "rules")
+        waitUntil { work.string(forKey: "rules") == #"[{"regex":"acme.com"},{"regex":"northwind.com"}]"# }
+        settle()
+        XCTAssertEqual(work.object(forKey: "apps_atTop") as? Bool, false)
+        XCTAssertEqual(personalSync.writeCount, 2)
+        XCTAssertEqual(workSync.writeCount, 0)
+        XCTAssertEqual(work.string(forKey: SettingsFolderSync.folderKey), folder.path)
+    }
+
+    func testTheGeneralRowRendersWithAndWithoutAFolder() throws {
+        let sync = makeSync(try makeDefaults())
+        let output = ProcessInfo.processInfo.environment["LINKYARD_SCREENSHOTS"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+        if let output {
+            try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        }
+
+        for state in ["no-folder", "folder"] {
+            if state == "folder" {
+                sync.choose(folder)
+                waitUntil { sync.writeCount == 1 }
+            }
+            for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+                let host = NSHostingView(rootView: Form { Section { SettingsFolderRow(sync: sync) } }.formStyle(.grouped))
+                host.frame = NSRect(x: 0, y: 0, width: 620, height: 120)
+                host.appearance = NSAppearance(named: appearance)
+                host.layoutSubtreeIfNeeded()
+                RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+                let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+                host.cacheDisplay(in: host.bounds, to: bitmap)
+
+                let colors = Set((0..<bitmap.pixelsHigh).lazy.flatMap { y in
+                    stride(from: 0, to: bitmap.pixelsWide, by: 4).map { x in bitmap.colorAt(x: x, y: y)?.description ?? "" }
+                })
+                XCTAssertGreaterThan(colors.count, 8, "\(state) \(name) rendered blank")
+                if let output {
+                    try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+                        .write(to: output.appendingPathComponent("settings-folder-\(state)-\(name).png"))
+                }
+            }
+        }
+    }
+
+    func testLaunchWorkOnTheMainThreadIsSmall() throws {
+        let otherMac = try makeDefaults()
+        otherMac.set(String(repeating: #"{"regex":"northwind.com","app":"file:///Applications/Zen.app/"},"#, count: 40), forKey: "rules")
+        try writeFile(SettingsFile.exported(from: otherMac))
+        let defaults = try makeDefaults()
+        defaults.set(folder.path, forKey: SettingsFolderSync.folderKey)
+        let sync = makeSync(defaults)
+
+        let resumeStart = CFAbsoluteTimeGetCurrent()
+        sync.resume()
+        let resumeTime = (CFAbsoluteTimeGetCurrent() - resumeStart) * 1000
+        waitUntil { defaults.string(forKey: "rules") != nil }
+
+        let applyStart = CFAbsoluteTimeGetCurrent()
+        let settings = try SettingsFile.read(from: file)
+        for key in SettingsFile.exported(from: defaults).keys where settings[key] == nil {
+            defaults.removeObject(forKey: key)
+        }
+        SettingsFile.apply(settings, to: defaults)
+        let applyTime = (CFAbsoluteTimeGetCurrent() - applyStart) * 1000
+        print(String(format: "Settings folder at launch: resume %.2f ms, read and apply %.2f ms", resumeTime, applyTime))
+        XCTAssertLessThan(resumeTime, 5)
+        XCTAssertLessThan(applyTime, 20)
     }
 }

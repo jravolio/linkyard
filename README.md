@@ -39,6 +39,7 @@ Linkyard is a tiny link router for macOS. Make it your default browser, and ever
 - ⌨️ **Keyboard first**: ↑↓ picks the identity, ←→ the browser, ↵ opens, ⇧↵ opens a private window, ⌥⌘C copies the link, Esc closes. Hold ⌘ while clicking a link to skip your rules.
 - 🎯 **Opens where you look**: at the cursor or in the center of the screen, instantly or with an animation you can preview: Fade, Rise, Zoom, a Dia-style Glow, or one of eight effects, from a burn in reverse to a hologram scan or OpenBot's rainbow ring.
 - 🔎 **Searchable Settings**: find any setting, browser, profile, rule or app from the sidebar search.
+- ☁️ **Settings in a folder**: keep your settings in iCloud Drive, Dropbox or any folder you sync, and every Mac running Linkyard stays in step (Settings → General). Profile logos aren't in the file; each Mac keeps its own.
 - 🔄 **Updates itself**: Linkyard checks GitHub for a new release once a day and shows what changed; install it then, later, or let Linkyard install updates on its own. From 1.3.0 on, permissions you allowed stay allowed. **Check for Updates…** is in the menu bar.
 - 🔁 **Coming from Browserino?** Linkyard imports your Browserino settings the first time it starts.
 

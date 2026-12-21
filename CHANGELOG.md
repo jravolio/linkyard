@@ -6,6 +6,10 @@ Linkyard is a modified version of [Browserino](https://github.com/AlexStrNik/Bro
 
 ### Added
 - A Prism picker effect, after the animation OpenBot plays when you restart it to update: a rainbow ring spreads from the pointer, reveals the picker behind it and bends it like glass as it passes.
+- Settings → General → **Keep settings in a folder**: choose a folder, such as one in iCloud Drive or Dropbox, and Linkyard keeps `linkyard-settings.json` there up to date and picks up the changes another Mac makes to it, so your Macs share browsers, profiles, rules, apps and shortcuts. A folder that already has the file loads it. The file has the same shape as an exported one. Profile logos stay on each Mac.
+
+### Changed
+- Export, Reset and the settings folder leave out whether Linkyard has asked for Accessibility on this Mac, so a Mac that gets your settings from another one still asks for it.
 
 ## 1.3.2 - 2026-10-31
 

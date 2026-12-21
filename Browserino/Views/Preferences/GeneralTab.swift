@@ -50,55 +50,21 @@ struct GeneralTab: View {
         return Bundle(url: browserUrl)?.bundleIdentifier
     }
     
-    /// Sparkle keeps its state (`SU…` keys, such as the last check's date) in the same defaults. It's neither backed up nor reset.
-    static func isUpdaterKey(_ key: String) -> Bool {
-        key.hasPrefix("SU")
-    }
-
-    static func exportedSettings(from defaults: UserDefaults = .standard) -> [String: Any] {
-        defaults.dictionaryRepresentation().filter { key, _ in
-            !isUpdaterKey(key) &&
-            !key.contains("NS") &&
-            !key.contains("com.apple.") &&
-            !key.contains("Apple") &&
-            !key.contains("METAL") &&
-            !key.contains("KB_") &&
-            !key.contains("cloud.") &&
-            !key.starts(with: "_") &&
-            !key.starts(with: "AK") &&
-            key != "shouldShowRSVPDataDetectors" &&
-            key != "MultipleSessionEnabled" &&
-            key != "WebAutomaticSpellingCorrectionEnabled" &&
-            key != "Country"
-        }
-    }
-
     func exportSettings() {
-        exportDocument = SettingsDocument(settings: Self.exportedSettings())
+        exportDocument = SettingsDocument(settings: SettingsFile.exported(from: .standard))
         showingExportPicker = true
     }
     
     func importSettings(from url: URL) {
         do {
-            let data = try Data(contentsOf: url)
-            let settings = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-            
-            guard let settings = settings else {
-                print("Invalid settings format")
-                return
-            }
-            
-            let defaults = UserDefaults.standard
-            for (key, value) in settings {
-                defaults.set(value, forKey: key)
-            }
+            SettingsFile.apply(try SettingsFile.read(from: url), to: .standard)
         } catch {
             print("Failed to import settings: \(error.localizedDescription)")
         }
     }
 
     static func resetSettings(in defaults: UserDefaults = .standard) {
-        for key in defaults.dictionaryRepresentation().keys where !isUpdaterKey(key) {
+        for key in defaults.dictionaryRepresentation().keys where !SettingsFile.isKeptOnThisMac(key) {
             defaults.removeObject(forKey: key)
         }
         defaults.set(true, forKey: BrowserinoImport.doneKey)
@@ -172,6 +138,8 @@ struct GeneralTab: View {
                 }
                 .settingsItem("general.backup")
 
+                SettingsFolderRow(sync: .shared)
+
                 LabeledContent {
                     Button("Reset…", role: .destructive) {
                         showingResetConfirmation = true
@@ -216,6 +184,51 @@ struct GeneralTab: View {
             case .failure(let error):
                 print("Import failed: \(error.localizedDescription)")
             }
+        }
+    }
+}
+
+struct SettingsFolderRow: View {
+    @ObservedObject var sync: SettingsFolderSync
+
+    var body: some View {
+        LabeledContent {
+            if let folder = sync.folder {
+                HStack {
+                    Text((folder.path as NSString).abbreviatingWithTildeInPath)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .foregroundStyle(.secondary)
+                        .help(folder.path)
+                    Button("Stop", action: sync.stop)
+                        .help("Stop keeping settings in this folder")
+                }
+            } else {
+                Button("Choose…", action: chooseFolder)
+            }
+        } label: {
+            Text("Keep settings in a folder")
+            Text("Linkyard keeps linkyard-settings.json in this folder up to date and picks up changes made to it on another Mac.")
+        }
+        .settingsItem("general.settingsFolder")
+    }
+
+    private func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.prompt = "Choose"
+        panel.message = "Choose a folder to keep Linkyard's settings in, such as one in iCloud Drive or Dropbox."
+        let completion = { (response: NSApplication.ModalResponse) in
+            if response == .OK, let url = panel.url {
+                sync.choose(url)
+            }
+        }
+        if let window = NSApp.keyWindow {
+            panel.beginSheetModal(for: window, completionHandler: completion)
+        } else {
+            panel.begin(completionHandler: completion)
         }
     }
 }
