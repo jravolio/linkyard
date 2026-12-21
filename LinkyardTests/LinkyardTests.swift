@@ -167,10 +167,11 @@ final class PickerLayoutTests: XCTestCase {
         let other = URL(string: "https://zoom.us/j/2")!
         let page = URL(string: "https://example.com/")!
 
-        XCTAssertEqual(PickerLayout.apps(for: [meeting, other], apps: [zoom, anyLink], browsers: []), [zoom, anyLink])
-        XCTAssertEqual(PickerLayout.apps(for: [meeting, page], apps: [zoom, anyLink], browsers: []), [anyLink])
-        XCTAssertEqual(PickerLayout.apps(for: [], apps: [zoom, anyLink], browsers: []), [])
-        XCTAssertEqual(PickerLayout.apps(for: [meeting], apps: [zoom, anyLink], browsers: [anyLink.app]), [zoom], "a browser is never an app row")
+        XCTAssertEqual(PickerLayout.apps(for: [meeting, other], apps: [zoom, anyLink], browsers: []).map(\.element), [zoom, anyLink])
+        XCTAssertEqual(PickerLayout.apps(for: [meeting, page], apps: [zoom, anyLink], browsers: []).map(\.element), [anyLink])
+        XCTAssertEqual(PickerLayout.apps(for: [], apps: [zoom, anyLink], browsers: []).map(\.element), [])
+        XCTAssertEqual(PickerLayout.apps(for: [meeting], apps: [zoom, anyLink], browsers: [anyLink.app]).map(\.element), [zoom], "a browser is never an app row")
+        XCTAssertEqual(PickerLayout.apps(for: [meeting, page], apps: [zoom, anyLink], browsers: []).map(\.offset), [1], "an app keeps its place in Settings as its row's identity")
     }
 }
 
@@ -299,7 +300,7 @@ final class PickerLinksTests: XCTestCase {
         XCTAssertTrue(links.receive([second], isPreview: false, pickerIsOpen: true))
 
         XCTAssertEqual(links.urls, [first, second])
-        XCTAssertEqual(links.openID, openID, "the same openID keeps the selection and skips the entrance animation")
+        XCTAssertEqual(links.openID, openID, "the same openID keeps the selection and doesn't replay the entrance")
     }
 
     func testALinkThePickerAlreadyHoldsIsNotAddedTwice() {

@@ -57,7 +57,7 @@ struct PromptView: View {
     /// Runs an open; the owner closes the picker first and skips the open for Settings' preview.
     var performOpen: (_ open: () -> Void) -> Void = { $0() }
 
-    @State private var selectedRow = 0
+    @State private var selectedRowID: String?
     @State private var selectedColumn: String?
     @FocusState private var focused: Bool
 
@@ -66,7 +66,7 @@ struct PromptView: View {
     private static let cellSize: CGFloat = 32
     private static let maxListHeight: CGFloat = 520
 
-    var appsForUrls: [App] {
+    var appsForUrls: [(offset: Int, element: App)] {
         PickerLayout.apps(for: urls, apps: apps, browsers: browsers)
     }
 
@@ -137,7 +137,7 @@ struct PromptView: View {
 
     private func pickerRows(from items: [PickerBrowserItem]) -> [PickerRow] {
         let identityRows = PickerLayout.identityRows(from: items, order: pickerGroupOrder)
-        let appRows = appsForUrls.enumerated().map { index, app in
+        let appRows = appsForUrls.map { index, app in
             PickerRow(
                 id: "app::\(index)",
                 title: app.app.appDisplayName,
@@ -187,12 +187,16 @@ struct PromptView: View {
         }
     }
 
+    private func selectedIndex(in rows: [PickerRow]) -> Int {
+        rows.firstIndex { $0.id == selectedRowID } ?? 0
+    }
+
     private func openSelected(rows: [PickerRow], columns: [String], isIncognito: Bool) {
-        guard rows.indices.contains(selectedRow) else {
+        guard !rows.isEmpty else {
             return
         }
 
-        let row = rows[selectedRow]
+        let row = rows[selectedIndex(in: rows)]
         open(row, column: PickerLayout.resolvedColumn(in: row, columns: columns, preferring: selectedColumn), isIncognito: isIncognito)
     }
 
@@ -206,7 +210,7 @@ struct PromptView: View {
 
     private func prepareForLink() {
         ChromiumProfileUtil.refreshArcProfilesIfNeeded($arcProfiles, shortcuts: $shortcuts)
-        selectedRow = 0
+        selectedRowID = nil
         selectedColumn = nil
         focused = true
     }
@@ -236,8 +240,7 @@ struct PromptView: View {
         }
     }
 
-    private func rowView(_ row: PickerRow, index: Int, columns: [String]) -> some View {
-        let isSelected = index == selectedRow
+    private func rowView(_ row: PickerRow, index: Int, columns: [String], isSelected: Bool) -> some View {
         let activeColumn = isSelected ? PickerLayout.resolvedColumn(in: row, columns: columns, preferring: selectedColumn) : nil
 
         return HStack(spacing: 12) {
@@ -321,6 +324,7 @@ struct PromptView: View {
         let items = pickerBrowserItems
         let columns = PickerLayout.columns(for: items, browserOrder: browserColumnsOrder)
         let rows = pickerRows(from: items)
+        let selectedRow = selectedIndex(in: rows)
         let listHeight = min(CGFloat(rows.count) * (Self.rowHeight + 2), Self.maxListHeight)
 
         VStack(spacing: 8) {
@@ -328,7 +332,7 @@ struct PromptView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 2) {
                         ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                            rowView(row, index: index, columns: columns)
+                            rowView(row, index: index, columns: columns, isSelected: index == selectedRow)
                                 .id(index)
                         }
                     }
@@ -338,15 +342,17 @@ struct PromptView: View {
                 .focusEffectDisabledCompat()
                 .focused($focused)
                 .onMoveCommand { command in
-                    guard rows.indices.contains(selectedRow) else {
+                    guard !rows.isEmpty else {
                         return
                     }
 
+                    let selectedRow = selectedIndex(in: rows)
+                    var target = selectedRow
                     switch command {
                     case .up:
-                        selectedRow = max(0, selectedRow - 1)
+                        target = max(0, selectedRow - 1)
                     case .down:
-                        selectedRow = min(rows.count - 1, selectedRow + 1)
+                        target = min(rows.count - 1, selectedRow + 1)
                     case .left, .right:
                         let row = rows[selectedRow]
                         let available = PickerLayout.availableColumns(in: row, columns: columns)
@@ -360,7 +366,8 @@ struct PromptView: View {
                     @unknown default:
                         break
                     }
-                    scrollViewProxy.scrollTo(selectedRow, anchor: .center)
+                    selectedRowID = rows[target].id
+                    scrollViewProxy.scrollTo(target, anchor: .center)
                 }
                 .background {
                     Group {
@@ -392,9 +399,6 @@ struct PromptView: View {
                 .onChange(of: openID) { _ in
                     prepareForLink()
                     scrollViewProxy.scrollTo(0, anchor: .top)
-                }
-                .onChange(of: rows.count) { count in
-                    selectedRow = min(selectedRow, max(0, count - 1))
                 }
             }
 
@@ -620,12 +624,12 @@ enum PickerLayout {
         }
     }
 
-    static func apps(for urls: [URL], apps: [App], browsers: [URL]) -> [App] {
+    static func apps(for urls: [URL], apps: [App], browsers: [URL]) -> [(offset: Int, element: App)] {
         guard !urls.isEmpty else {
             return []
         }
 
-        return apps.filter { app in
+        return apps.enumerated().filter { _, app in
             !browsers.contains(app.app) && urls.allSatisfy { $0.matchesHost(app.host) }
         }
     }

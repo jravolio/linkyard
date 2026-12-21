@@ -6,7 +6,7 @@ enum LinkRouting {
         let rule: Rule
     }
 
-    struct Route: Equatable {
+    struct Route {
         var ruleOpens: [RuleOpen] = []
         var pickerURLs: [URL] = []
     }
