@@ -32,7 +32,7 @@ Linkyard is a tiny link router for macOS. Make it your default browser, and ever
 ## ✨ Features
 
 - 🪪 **Identities, not just browsers**: the picker shows one row per identity, with each browser that has a matching profile in its own column. Press **1–9** to open an identity in its first browser.
-- 🧭 **Profiles in five browsers**: Chrome profiles, Arc spaces, Dia profiles, Zen containers and Helium profiles. Any other browser (Safari, Firefox, Brave…) shows up as a plain entry.
+- 🧭 **Browser profiles** in Chrome, Brave, Vivaldi, Edge, Chromium, Comet, Helium, Firefox, Ardia and Dia, plus Arc spaces and Zen containers. Safari and Search handle profile or space selection themselves.
 - 🖼️ **A logo per profile**: give each profile its company's logo; the picker draws it with a small badge of the browser it opens in.
 - 🚦 **Rules**: match a link by URL pattern, by the app it was clicked in, or by that app's window title (handy for telling Slack workspaces apart), and send it to a browser and profile without asking.
 - 📱 **Apps**: open links for certain sites straight in their Mac app.
@@ -72,7 +72,24 @@ Download `Linkyard-<version>.zip` from the [latest release](https://github.com/j
 
 ## 🧩 Set up profiles
 
-Open Settings → **Profiles**. Linkyard detects your Chrome profiles, Arc spaces, Dia profiles, Zen containers and Helium profiles; rename them, hide the ones you don't use, and click the icon next to each one to give it a logo. Profiles with the same name in different browsers become one identity in the picker.
+Open Settings → **Profiles** to detect profiles, rename them, hide the ones you don't use, or click an icon to give a profile a logo. Profiles with the same name in different browsers become one identity in the picker. Click **Detect** after adding a profile.
+
+<details>
+<summary><b>Firefox</b></summary>
+
+Linkyard reads both the classic profile list and Firefox’s newer profile groups. If the list is empty, open Firefox once and make sure macOS allows Linkyard to read the Firefox profile folder. Linkyard checks that the selected folder is still registered before opening a link.
+
+</details>
+
+<details>
+<summary><b>Safari and Search</b></summary>
+
+Click **Detect** to list saved Safari profiles or Search spaces when macOS allows access. Linkyard only displays the names in Settings. Pick the browser in the picker or a rule, and the browser chooses the destination.
+
+- In Safari, visit the site, then choose [Settings → Websites → Open Links With Profile](https://support.apple.com/en-us/105100). Safari can reuse a different profile if the site is already open there.
+- In [Search by Office Commun](https://searchbrowser.app/faq), enable Spaces, then use **Settings → Spaces & Pins → Ask which space for links from other apps** or **Send links to a space**.
+
+</details>
 
 <details>
 <summary><b>Dia</b></summary>
@@ -91,9 +108,18 @@ Zen keeps each identity in a container, and Linkyard opens links in a container 
 </details>
 
 <details>
-<summary><b>Arc, Chrome and Helium</b></summary>
+<summary><b>Ardia</b></summary>
 
-Nothing to set up. Arc spaces are opened through AppleScript; Chrome and Helium profiles with Chromium's `--profile-directory` flag.
+Enable Command Line in Ardia’s Settings → Plugins. Linkyard reads profile names from Ardia’s saved session and uses the command line to open links in the selected profile. After adding a profile, click Detect in Linkyard’s Profiles pane.
+
+</details>
+
+<details>
+<summary><b>Arc and Chromium browsers</b></summary>
+
+Arc uses AppleScript. Chrome, Brave, Vivaldi, Microsoft Edge, Chromium, Comet and Helium use Chromium’s `--profile-directory` flag. Linkyard also checks Chrome Beta, Dev and Canary, Brave Beta and Nightly, and Edge Beta, Dev and Canary.
+
+Other browsers can appear automatically when they include a browser framework and store Chromium profile names in `Local State` under their app name or bundle ID, directly or inside `User Data`. These browsers must honor `--profile-directory` to route correctly. Test a new browser with a non-sensitive link before using it in rules. Browsers without a matching profile source remain available as plain destinations.
 </details>
 
 ## 🔨 Build from source

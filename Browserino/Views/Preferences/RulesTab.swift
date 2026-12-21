@@ -40,11 +40,7 @@ extension Rule {
 struct RulesTab: View {
     @AppStorage("rules") private var rules: [Rule] = []
     @AppStorage("rewrites") private var rewrites: [Rewrite] = []
-    @AppStorage("chromeProfiles") private var chromeProfiles: [ChromeProfile] = []
-    @AppStorage("arcProfiles") private var arcProfiles: [ChromeProfile] = []
-    @AppStorage("diaProfiles") private var diaProfiles: [ChromeProfile] = []
-    @AppStorage("zenProfiles") private var zenProfiles: [ChromeProfile] = []
-    @AppStorage("heliumProfiles") private var heliumProfiles: [ChromeProfile] = []
+    private var browserProfiles = BrowserProfiles()
 
     @State private var editor: ListEditor?
     @State private var draggedRow: Int?
@@ -53,18 +49,8 @@ struct RulesTab: View {
     @State private var accessibilityGranted: Bool?
     @Environment(\.openSettingsItem) private var openSettingsItem
 
-    private var profilesByBundleID: [String: [ChromeProfile]] {
-        [
-            ChromiumProfileUtil.chromeBundleID: chromeProfiles,
-            ChromiumProfileUtil.arcBundleID: arcProfiles,
-            ChromiumProfileUtil.diaBundleID: diaProfiles,
-            ChromiumProfileUtil.zenBundleID: zenProfiles,
-            ChromiumProfileUtil.heliumBundleID: heliumProfiles,
-        ]
-    }
-
     var body: some View {
-        let profiles = profilesByBundleID
+        let profiles = browserProfiles.byBundleID
 
         SettingsForm {
             Section {

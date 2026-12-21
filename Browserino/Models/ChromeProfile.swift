@@ -6,6 +6,7 @@
 import AppKit
 import Foundation
 import SwiftUI
+import SQLite3
 
 struct ChromeProfile: Codable, Hashable {
     var directoryName: String
@@ -25,6 +26,9 @@ struct ChromeProfile: Codable, Hashable {
 }
 
 enum ProfileSourceKind {
+    case firefox
+    case native
+    case ardia
     case chromium
     case arc
     /// Dia refuses `--profile-directory`, so its profiles are opened by name with AppleScript.
@@ -49,6 +53,7 @@ class ChromiumProfileUtil {
     static let arcBundleID = "company.thebrowser.Browser"
     static let diaBundleID = "company.thebrowser.dia"
     static let zenBundleID = "app.zen-browser.zen"
+    static let ardiaBundleID = "com.ardia.browser"
     static let heliumBundleID = "net.imput.helium"
 
     static let chromeSource = ChromiumProfileSource(
@@ -91,7 +96,74 @@ class ChromiumProfileUtil {
         kind: .chromium
     )
 
-    static let sources = [chromeSource, arcSource, diaSource, zenSource, heliumSource]
+    static let ardiaSource = ChromiumProfileSource(
+        bundleID: ardiaBundleID,
+        displayName: "Ardia",
+        localStatePath: "~/Library/Application Support/com.ardia.browser/session.json",
+        profileLabel: "profiles",
+        kind: .ardia
+    )
+
+    static let firefoxSource = ChromiumProfileSource(
+        bundleID: "org.mozilla.firefox", displayName: "Firefox",
+        localStatePath: "~/Library/Application Support/Firefox", profileLabel: "profiles", kind: .firefox
+    )
+
+    static let nativeSources = [
+        ChromiumProfileSource(bundleID: "com.apple.Safari", displayName: "Safari",
+                              localStatePath: "~/Library/Containers/com.apple.Safari/Data/Library/Safari/SafariTabs.db",
+                              profileLabel: "profiles", kind: .native),
+        ChromiumProfileSource(bundleID: "com.officecommun.search", displayName: "Search",
+                              localStatePath: "~/Library/Application Support/Search/spaces.json",
+                              profileLabel: "spaces", kind: .native),
+    ]
+
+    private static func chromium(_ id: String, _ name: String, _ folder: String) -> ChromiumProfileSource {
+        ChromiumProfileSource(bundleID: id, displayName: name,
+                              localStatePath: "~/Library/Application Support/\(folder)/Local State",
+                              profileLabel: "profiles", kind: .chromium)
+    }
+
+    private static let additionalSources = [
+        firefoxSource,
+        chromium("com.brave.Browser", "Brave", "BraveSoftware/Brave-Browser"),
+        chromium("com.brave.Browser.beta", "Brave Beta", "BraveSoftware/Brave-Browser-Beta"),
+        chromium("com.brave.Browser.nightly", "Brave Nightly", "BraveSoftware/Brave-Browser-Nightly"),
+        chromium("com.vivaldi.Vivaldi", "Vivaldi", "Vivaldi"),
+        chromium("com.microsoft.edgemac", "Microsoft Edge", "Microsoft Edge"),
+        chromium("com.microsoft.edgemac.Beta", "Microsoft Edge Beta", "Microsoft Edge Beta"),
+        chromium("com.microsoft.edgemac.Dev", "Microsoft Edge Dev", "Microsoft Edge Dev"),
+        chromium("com.microsoft.edgemac.Canary", "Microsoft Edge Canary", "Microsoft Edge Canary"),
+        chromium("com.google.Chrome.beta", "Google Chrome Beta", "Google/Chrome Beta"),
+        chromium("com.google.Chrome.dev", "Google Chrome Dev", "Google/Chrome Dev"),
+        chromium("com.google.Chrome.canary", "Google Chrome Canary", "Google/Chrome Canary"),
+        chromium("org.chromium.Chromium", "Chromium", "Chromium"),
+        chromium("ai.perplexity.comet", "Comet", "Comet"),
+    ]
+
+    static let profileSources = [chromeSource, arcSource, diaSource, zenSource, heliumSource, ardiaSource] + additionalSources
+    static let sources = profileSources + nativeSources
+
+    /// Only probe conventional Chromium layouts for browsers that ship a browser framework.
+    static func additionalSource(
+        for app: URL,
+        support: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
+    ) -> ChromiumProfileSource? {
+        guard let id = Bundle(url: app)?.bundleIdentifier, !id.isEmpty, !id.contains("/"), source(for: id) == nil,
+              let frameworks = try? FileManager.default.contentsOfDirectory(atPath: app.appendingPathComponent("Contents/Frameworks").path),
+              frameworks.contains(where: { $0.hasSuffix(" Framework.framework") && $0 != "Electron Framework.framework" })
+        else { return nil }
+
+        let name = app.deletingPathExtension().lastPathComponent
+        guard !name.isEmpty, name != "..", id != ".." else { return nil }
+        for folder in [name, id, "\(name)/User Data", "\(id)/User Data"] {
+            let candidate = ChromiumProfileSource(bundleID: id, displayName: name,
+                                                  localStatePath: support.appendingPathComponent(folder + "/Local State").path,
+                                                  profileLabel: "profiles", kind: .chromium)
+            if !localStateProfiles(for: candidate).isEmpty { return candidate }
+        }
+        return nil
+    }
 
     /// Each browser in `browsers` that Linkyard opens links in through Apple Events, once.
     static func appleEventsBrowsers(in browsers: [URL]) -> [(app: URL, source: ChromiumProfileSource)] {
@@ -118,6 +190,12 @@ class ChromiumProfileUtil {
 
     static func detectProfiles(for source: ChromiumProfileSource) -> [ChromeProfile] {
         switch source.kind {
+        case .native:
+            return nativeProfiles(for: source)
+        case .firefox:
+            return firefoxProfiles(for: source)
+        case .ardia:
+            return detectArdiaProfiles(source: source)
         case .arc:
             let spaces = detectArcSpaces()
             if !spaces.isEmpty {
@@ -132,6 +210,99 @@ class ChromiumProfileUtil {
         }
 
         return localStateProfiles(for: source)
+    }
+
+    private static func detectArdiaProfiles(source: ChromiumProfileSource) -> [ChromeProfile] {
+        struct Session: Decodable {
+            struct Profile: Decodable { let name: String }
+            let profiles: [String: Profile]
+            let profileOrder: [String]
+        }
+        let path = (source.localStatePath as NSString).expandingTildeInPath
+        guard let data = FileManager.default.contents(atPath: path),
+              let session = try? JSONDecoder().decode(Session.self, from: data) else { return [] }
+        var seen: Set<String> = []
+        return session.profileOrder.compactMap { id in
+            guard !id.isEmpty, seen.insert(id).inserted, let profile = session.profiles[id], !profile.name.isEmpty else { return nil }
+            return ChromeProfile(directoryName: id, displayName: profile.name)
+        }
+    }
+
+    private static func nativeProfiles(for source: ChromiumProfileSource) -> [ChromeProfile] {
+        let file = URL(fileURLWithPath: (source.localStatePath as NSString).expandingTildeInPath)
+        if source.bundleID == "com.apple.Safari" {
+            return databaseProfiles(file, query: """
+                SELECT external_uuid, CASE WHEN title = '' AND external_uuid = 'DefaultProfile' THEN 'Default' ELSE title END
+                FROM bookmarks WHERE type = 1 AND subtype = 2
+                """)
+        }
+        struct Space: Decodable { let id: String, name: String }
+        guard let data = try? Data(contentsOf: file),
+              let spaces = try? JSONDecoder().decode([Space].self, from: data) else { return [] }
+        return spaces.map { ChromeProfile(directoryName: $0.id, displayName: $0.name) }
+    }
+
+    private static func databaseProfiles(_ file: URL, query: String) -> [ChromeProfile] {
+        var db: OpaquePointer?
+        defer { sqlite3_close(db) }
+        guard sqlite3_open_v2(file.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { return [] }
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_prepare_v2(db, query, -1, &statement, nil) == SQLITE_OK else { return [] }
+        var profiles: [ChromeProfile] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            guard let id = sqlite3_column_text(statement, 0), let name = sqlite3_column_text(statement, 1) else { continue }
+            profiles.append(ChromeProfile(directoryName: String(cString: id), displayName: String(cString: name)))
+        }
+        return profiles
+    }
+
+    static func profileArguments(for selection: String, source: ChromiumProfileSource) -> [String]? {
+        if source.kind == .chromium {
+            return ["--profile-directory=\(selection)"]
+        }
+        guard source.kind == .firefox else { return nil }
+        // A rule imported from a settings file must not supply an arbitrary profile folder.
+        guard firefoxProfiles(for: source).contains(where: { $0.selectionID == selection }) else { return nil }
+        let root = URL(fileURLWithPath: (source.localStatePath as NSString).expandingTildeInPath)
+        return ["--profile", URL(fileURLWithPath: selection, relativeTo: root).path]
+    }
+
+    private static func firefoxProfiles(for source: ChromiumProfileSource) -> [ChromeProfile] {
+        let root = URL(fileURLWithPath: (source.localStatePath as NSString).expandingTildeInPath)
+        guard let ini = try? String(contentsOf: root.appendingPathComponent("profiles.ini"), encoding: .utf8) else { return [] }
+        var profiles: [String: String] = [:]
+        var groups: Set<String> = []
+        var section: [String: String] = [:]
+        var isProfile = false
+        for line in ini.components(separatedBy: .newlines) + ["[End]"] {
+            if line.hasPrefix("[") {
+                if isProfile, let path = section["Path"], let name = section["Name"] {
+                    profiles[path] = name
+                    if let group = section["StoreID"], !group.contains("/") { groups.insert(group) }
+                }
+                isProfile = line.hasPrefix("[Profile")
+                section = [:]
+            } else if isProfile, let split = line.firstIndex(of: "=") {
+                section[String(line[..<split])] = String(line[line.index(after: split)...])
+            }
+        }
+
+        // A selectable profile group has one entry in profiles.ini, with all its names in SQLite.
+        for group in groups {
+            let file = root.appendingPathComponent("Profile Groups/\(group).sqlite")
+            for profile in databaseProfiles(file, query: "SELECT path, name FROM Profiles") {
+                profiles[profile.directoryName] = profile.displayName
+            }
+        }
+
+        return profiles.keys.sorted().compactMap { path in
+            var directory: ObjCBool = false
+            guard !path.isEmpty, let name = profiles[path], !name.isEmpty,
+                  FileManager.default.fileExists(atPath: URL(fileURLWithPath: path, relativeTo: root).path, isDirectory: &directory),
+                  directory.boolValue else { return nil }
+            return ChromeProfile(directoryName: path, displayName: name)
+        }
     }
 
     private static func localStateProfiles(for source: ChromiumProfileSource) -> [ChromeProfile] {
@@ -418,5 +589,81 @@ class ChromiumProfileUtil {
         }
 
         return nil
+    }
+}
+
+// Keep the original per-browser keys so existing profiles and shortcuts survive upgrades.
+struct BrowserProfiles: DynamicProperty {
+    @AppStorage private var chromeProfiles: [ChromeProfile]
+    @AppStorage private var chromeProfilesEnabled: Bool
+    @AppStorage var arcProfiles: [ChromeProfile]
+    @AppStorage private var arcProfilesEnabled: Bool
+    @AppStorage private var diaProfiles: [ChromeProfile]
+    @AppStorage private var diaProfilesEnabled: Bool
+    @AppStorage private var zenProfiles: [ChromeProfile]
+    @AppStorage private var zenProfilesEnabled: Bool
+    @AppStorage private var heliumProfiles: [ChromeProfile]
+    @AppStorage private var heliumProfilesEnabled: Bool
+    @AppStorage private var ardiaProfiles: [ChromeProfile]
+    @AppStorage private var ardiaProfilesEnabled: Bool
+    @AppStorage private var additional: [String: [ChromeProfile]]
+    @AppStorage private var enabled: [String: Bool]
+
+    init(store: UserDefaults? = nil) {
+        _chromeProfiles = AppStorage(wrappedValue: [], "chromeProfiles", store: store)
+        _chromeProfilesEnabled = AppStorage(wrappedValue: true, "chromeProfilesEnabled", store: store)
+        _arcProfiles = AppStorage(wrappedValue: [], "arcProfiles", store: store)
+        _arcProfilesEnabled = AppStorage(wrappedValue: true, "arcProfilesEnabled", store: store)
+        _diaProfiles = AppStorage(wrappedValue: [], "diaProfiles", store: store)
+        _diaProfilesEnabled = AppStorage(wrappedValue: true, "diaProfilesEnabled", store: store)
+        _zenProfiles = AppStorage(wrappedValue: [], "zenProfiles", store: store)
+        _zenProfilesEnabled = AppStorage(wrappedValue: true, "zenProfilesEnabled", store: store)
+        _heliumProfiles = AppStorage(wrappedValue: [], "heliumProfiles", store: store)
+        _heliumProfilesEnabled = AppStorage(wrappedValue: true, "heliumProfilesEnabled", store: store)
+        _ardiaProfiles = AppStorage(wrappedValue: [], "ardiaProfiles", store: store)
+        _ardiaProfilesEnabled = AppStorage(wrappedValue: true, "ardiaProfilesEnabled", store: store)
+        _additional = AppStorage(wrappedValue: [:], "additionalProfiles", store: store)
+        _enabled = AppStorage(wrappedValue: [:], "additionalProfilesEnabled", store: store)
+    }
+
+    func bindings(for id: String) -> (profiles: Binding<[ChromeProfile]>, enabled: Binding<Bool>) {
+        switch id {
+        case ChromiumProfileUtil.chromeBundleID: return ($chromeProfiles, $chromeProfilesEnabled)
+        case ChromiumProfileUtil.arcBundleID: return ($arcProfiles, $arcProfilesEnabled)
+        case ChromiumProfileUtil.diaBundleID: return ($diaProfiles, $diaProfilesEnabled)
+        case ChromiumProfileUtil.zenBundleID: return ($zenProfiles, $zenProfilesEnabled)
+        case ChromiumProfileUtil.heliumBundleID: return ($heliumProfiles, $heliumProfilesEnabled)
+        case ChromiumProfileUtil.ardiaBundleID: return ($ardiaProfiles, $ardiaProfilesEnabled)
+        default:
+            return (
+                Binding(get: { additional[id] ?? [] }, set: { additional[id] = $0 }),
+                Binding(get: { enabled[id] ?? true }, set: { enabled[id] = $0 })
+            )
+        }
+    }
+
+    func settings(for bundleID: String) -> (profiles: [ChromeProfile], enabled: Bool)? {
+        if let source = ChromiumProfileUtil.source(for: bundleID) {
+            guard source.kind != .native else { return nil }
+        } else if additional[bundleID] == nil {
+            return nil
+        }
+        let stored = bindings(for: bundleID)
+        return (stored.profiles.wrappedValue, stored.enabled.wrappedValue)
+    }
+
+    func savedSource(for app: URL) -> ChromiumProfileSource? {
+        guard let id = Bundle(url: app)?.bundleIdentifier, ChromiumProfileUtil.source(for: id) == nil,
+              additional[id] != nil else { return nil }
+        return ChromiumProfileSource(bundleID: id, displayName: app.appDisplayName, localStatePath: "",
+                                     profileLabel: "profiles", kind: .chromium)
+    }
+
+    var byBundleID: [String: [ChromeProfile]] {
+        var result = additional
+        for source in ChromiumProfileUtil.sources {
+            result[source.bundleID] = settings(for: source.bundleID)?.profiles
+        }
+        return result
     }
 }

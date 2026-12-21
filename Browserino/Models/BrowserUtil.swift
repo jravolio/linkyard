@@ -142,9 +142,29 @@ class BrowserUtil {
             return
         }
 
-        let kind = ChromiumProfileUtil.source(for: bundle.bundleIdentifier)?.kind
+        let source = ChromiumProfileUtil.source(for: bundle.bundleIdentifier)
+        let kind = source?.kind
 
         switch kind {
+        case .firefox, nil:
+            if let profileDirectory, !isIncognito {
+                DispatchQueue.global(qos: .userInitiated).async {
+                    guard let resolved = source ?? ChromiumProfileUtil.additionalSource(for: app),
+                          let args = ChromiumProfileUtil.profileArguments(for: profileDirectory, source: resolved) else {
+                        showProfileError(app.appDisplayName, detail: "Detect profiles again in Linkyard and check access to the browser’s profile folder.")
+                        return
+                    }
+                    openProfile(urls, app: app, arguments: args, activates: activates)
+                }
+                return
+            }
+        case .native:
+            break
+        case .ardia:
+            if let profileDirectory, !isIncognito {
+                openArdiaURLs(urls, app: app, profileID: profileDirectory, activates: activates)
+                return
+            }
         case .arc:
             if profileDirectory != nil || isIncognito,
                openArcURLs(urls, isIncognito: isIncognito, profileDirectory: profileDirectory, activates: activates) {
@@ -167,33 +187,86 @@ class BrowserUtil {
                 )
                 return
             }
-        case .chromium, nil:
+        case .chromium:
             break
         }
 
-        let configuration = openConfiguration(activates: activates)
-        let supportsProfiles = kind == .chromium
-
         var args: [String] = []
 
-        if let profileDirectory, supportsProfiles {
-            args.append("--profile-directory=\(profileDirectory)")
+        if let profileDirectory, let source, source.kind == .chromium {
+            args = ChromiumProfileUtil.profileArguments(for: profileDirectory, source: source) ?? []
         }
 
         if isIncognito, let privateArg = privateArgs[bundle.bundleIdentifier!] {
             args.append(privateArg)
         }
 
-        if !args.isEmpty {
-            configuration.createsNewApplicationInstance = true
-            configuration.arguments = launchArguments(args, urls: urls)
+        if args.isEmpty {
+            NSWorkspace.shared.open(urls, withApplicationAt: app, configuration: openConfiguration(activates: activates))
+        } else {
+            openProfile(urls, app: app, arguments: args, activates: activates)
         }
+    }
 
-        NSWorkspace.shared.open(
-            args.isEmpty ? urls : [],
-            withApplicationAt: app,
-            configuration: configuration
-        )
+    private static func openProfile(_ urls: [URL], app: URL, arguments: [String], activates: Bool) {
+        let configuration = openConfiguration(activates: activates)
+        configuration.createsNewApplicationInstance = true
+        configuration.arguments = launchArguments(arguments, urls: urls)
+        NSWorkspace.shared.open([], withApplicationAt: app, configuration: configuration)
+    }
+
+    private static func showProfileError(_ browser: String, detail: String) {
+        DispatchQueue.main.async {
+            let alert = NSAlert()
+            alert.messageText = "Couldn’t open links in the selected \(browser) profile."
+            alert.informativeText = detail
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
+        }
+    }
+
+    private static let ardiaQueue = DispatchQueue(label: "Ardia links", qos: .userInitiated)
+
+    static func ardiaOperations(_ urls: [URL], profileID: String, activates: Bool) -> [[String: Any]] {
+        var operations: [[String: Any]] = urls.map {
+            ["op": "open", "profile": profileID, "urls": [$0.absoluteString]]
+        }
+        if activates && !operations.isEmpty {
+            operations.append(["op": "tab.activate", "tab": "$0"])
+        }
+        return operations
+    }
+
+    private static func openArdiaURLs(_ urls: [URL], app: URL, profileID: String, activates: Bool) {
+        ardiaQueue.async {
+            launchIfNeeded(app, bundleID: ChromiumProfileUtil.ardiaBundleID, activates: activates)
+            let process = Process()
+            process.executableURL = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Application Support/Ardia/ProgramsV3/cli/current/bin/ardia")
+            process.arguments = ["apply"]
+            let input = Pipe()
+            process.standardInput = input
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            do {
+                let operations = ardiaOperations(urls, profileID: profileID, activates: activates)
+                let data = try JSONSerialization.data(withJSONObject: operations)
+                try process.run()
+                try input.fileHandleForWriting.write(contentsOf: data)
+                try input.fileHandleForWriting.close()
+                process.waitUntilExit()
+                if process.terminationStatus == 0 {
+                    if activates {
+                        NSRunningApplication.runningApplications(withBundleIdentifier: ChromiumProfileUtil.ardiaBundleID)
+                            .first?.activate(options: [])
+                    }
+                    return
+                }
+            } catch {
+                try? input.fileHandleForWriting.close()
+            }
+            showProfileError("Ardia", detail: "Check that Command Line is enabled in Ardia’s plugin settings and detect profiles again in Linkyard.")
+        }
     }
 
     static func launchArguments(_ args: [String], urls: [URL]) -> [String] {

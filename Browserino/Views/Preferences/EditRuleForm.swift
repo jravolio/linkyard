@@ -21,16 +21,7 @@ struct RuleForm: View {
     var onSave: (Rule) -> Void
     var onDelete: (() -> Void)? = nil
 
-    @AppStorage("chromeProfiles") private var chromeProfiles: [ChromeProfile] = []
-    @AppStorage("chromeProfilesEnabled") private var chromeProfilesEnabled: Bool = true
-    @AppStorage("arcProfiles") private var arcProfiles: [ChromeProfile] = []
-    @AppStorage("arcProfilesEnabled") private var arcProfilesEnabled: Bool = true
-    @AppStorage("diaProfiles") private var diaProfiles: [ChromeProfile] = []
-    @AppStorage("diaProfilesEnabled") private var diaProfilesEnabled: Bool = true
-    @AppStorage("zenProfiles") private var zenProfiles: [ChromeProfile] = []
-    @AppStorage("zenProfilesEnabled") private var zenProfilesEnabled: Bool = true
-    @AppStorage("heliumProfiles") private var heliumProfiles: [ChromeProfile] = []
-    @AppStorage("heliumProfilesEnabled") private var heliumProfilesEnabled: Bool = true
+    private var browserProfiles = BrowserProfiles()
     @AppStorage("shortcuts") private var shortcuts: [String: String] = [:]
     @AppStorage("browsers") private var browsers: [URL] = []
     @AppStorage(TrackingParameters.settingKey) private var removeTrackingParameters = false
@@ -67,25 +58,8 @@ struct RuleForm: View {
         return regex.map { seen.firstMatch(of: $0) != nil } ?? false
     }
 
-    private func profileSettings(for bundleID: String) -> (profiles: [ChromeProfile], enabled: Bool)? {
-        switch bundleID {
-        case ChromiumProfileUtil.chromeBundleID:
-            return (chromeProfiles, chromeProfilesEnabled)
-        case ChromiumProfileUtil.arcBundleID:
-            return (arcProfiles, arcProfilesEnabled)
-        case ChromiumProfileUtil.diaBundleID:
-            return (diaProfiles, diaProfilesEnabled)
-        case ChromiumProfileUtil.zenBundleID:
-            return (zenProfiles, zenProfilesEnabled)
-        case ChromiumProfileUtil.heliumBundleID:
-            return (heliumProfiles, heliumProfilesEnabled)
-        default:
-            return nil
-        }
-    }
-
     private var selectedAppProfiles: [ChromeProfile] {
-        selectedAppBundleID.flatMap { profileSettings(for: $0)?.profiles } ?? []
+        selectedAppBundleID.flatMap { browserProfiles.settings(for: $0)?.profiles } ?? []
     }
 
     private var selectedAppBundleID: String? {
@@ -107,7 +81,7 @@ struct RuleForm: View {
                 displayName: browserName
             )]
 
-            if let settings = profileSettings(for: bundleID), settings.enabled {
+            if let settings = browserProfiles.settings(for: bundleID), settings.enabled {
                 options.append(contentsOf: settings.profiles.map { profile in
                     RuleTargetOption(
                         id: targetOptionID(appURL: browser, profileDirectory: profile.selectionID),
@@ -169,13 +143,12 @@ struct RuleForm: View {
 
     private var showsProfilePicker: Bool {
         guard let bundleID = selectedAppBundleID,
-              ChromiumProfileUtil.source(for: bundleID) != nil,
               !selectedAppProfiles.isEmpty
         else {
             return false
         }
 
-        return selectedTargetOption == nil || profileSettings(for: bundleID)?.enabled == false
+        return selectedTargetOption == nil || browserProfiles.settings(for: bundleID)?.enabled == false
     }
 
     private func save() {
@@ -344,7 +317,7 @@ struct RuleForm: View {
         }
         .frame(width: 540, height: 460)
         .onAppear {
-            ChromiumProfileUtil.refreshArcProfilesIfNeeded($arcProfiles, shortcuts: $shortcuts)
+            ChromiumProfileUtil.refreshArcProfilesIfNeeded(browserProfiles.$arcProfiles, shortcuts: $shortcuts)
             regex = rule?.regex ?? ".*"
             url = rule?.app
             profileDirectory = rule?.profileDirectory

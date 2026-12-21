@@ -1,7 +1,39 @@
+import SQLite3
 import Metal
 import SwiftUI
 import XCTest
 @testable import Linkyard
+
+final class BrowserProfileStorageTests: XCTestCase {
+    func testExistingKeysAndAdditionalBrowsersKeepIndependentSelections() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let legacy = ["chrome", "arc", "dia", "zen", "helium", "ardia"]
+        let sources = ChromiumProfileUtil.profileSources
+        for (key, source) in zip(legacy, sources) {
+            let item = ChromeProfile(directoryName: "Default", displayName: source.displayName)
+            defaults.set([item].rawValue, forKey: key + "Profiles")
+            defaults.set(false, forKey: key + "ProfilesEnabled")
+        }
+        let stored = BrowserProfiles(store: defaults)
+        for (key, source) in zip(legacy, sources) {
+            let settings = try XCTUnwrap(stored.settings(for: source.bundleID))
+            XCTAssertEqual(settings.profiles.first?.displayName, source.displayName)
+            XCTAssertFalse(settings.enabled)
+            stored.bindings(for: source.bundleID).enabled.wrappedValue = true
+            XCTAssertTrue(defaults.bool(forKey: key + "ProfilesEnabled"))
+        }
+        for id in ["org.mozilla.firefox", "com.example.browser"] {
+            stored.bindings(for: id).profiles.wrappedValue = [ChromeProfile(directoryName: "Default", displayName: id)]
+        }
+        let reloaded = BrowserProfiles(store: defaults)
+        XCTAssertEqual(reloaded.byBundleID["org.mozilla.firefox"]?.first?.displayName, "org.mozilla.firefox")
+        XCTAssertEqual(reloaded.settings(for: "com.example.browser")?.profiles.first?.displayName, "com.example.browser")
+        XCTAssertNil(reloaded.settings(for: "com.apple.Safari"))
+        XCTAssertNil(reloaded.settings(for: "com.example.unlisted"))
+    }
+}
 
 final class ProfileMergeTests: XCTestCase {
     private let chrome = ChromiumProfileUtil.chromeSource
@@ -81,6 +113,123 @@ final class BrowserLinkTests: XCTestCase {
         XCTAssertEqual(items.first { $0.name == "url" }?.value, link.absoluteString)
     }
 
+    func testSafariListsOnlyProfilesAndSearchPreservesSpaceOrder() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        func detected(_ id: String) throws -> [ChromeProfile] {
+            let source = try XCTUnwrap(ChromiumProfileUtil.source(for: id))
+            let fixture = ChromiumProfileSource(bundleID: id, displayName: source.displayName,
+                                                localStatePath: file.path, profileLabel: source.profileLabel, kind: source.kind)
+            return ChromiumProfileUtil.detectProfiles(for: fixture)
+        }
+
+        try Data(#"[{"id":"a","name":"Work"},{"id":"b","name":"Personal"}]"#.utf8).write(to: file)
+        XCTAssertEqual(try detected("com.officecommun.search").map(\.displayName), ["Work", "Personal"])
+        try FileManager.default.removeItem(at: file)
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(file.path, &db), SQLITE_OK)
+        defer { sqlite3_close(db) }
+        let sql = """
+        CREATE TABLE bookmarks(type INTEGER, subtype INTEGER, title TEXT, external_uuid TEXT);
+        INSERT INTO bookmarks VALUES (1,2,'','DefaultProfile'), (1,2,'Work','work'), (1,0,'Other','other');
+        """
+        XCTAssertEqual(sqlite3_exec(db, sql, nil, nil, nil), SQLITE_OK)
+        XCTAssertEqual(try detected("com.apple.Safari").map(\.displayName), ["Default", "Work"])
+    }
+
+    func testNativeProfileRoutingStaysWithSafariAndSearch() {
+        for id in ["com.apple.Safari", "com.officecommun.search"] {
+            XCTAssertEqual(ChromiumProfileUtil.source(for: id)?.kind, .native)
+            XCTAssertFalse(ChromiumProfileUtil.profileSources.contains { $0.bundleID == id })
+        }
+        let ids = ChromiumProfileUtil.sources.map(\.bundleID)
+        XCTAssertEqual(Set(ids).count, ids.count)
+    }
+
+    func testChromiumBrowsersReadTheirOwnLocalState() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        try Data(#"{"profile":{"info_cache":{"Profile 1":{"name":"Work"},"Default":{"name":"Personal"}}}}"#.utf8).write(to: file)
+        for (id, folder) in [
+            ("com.brave.Browser", "BraveSoftware/Brave-Browser"),
+            ("com.vivaldi.Vivaldi", "Vivaldi"),
+            ("com.microsoft.edgemac", "Microsoft Edge"),
+            ("org.chromium.Chromium", "Chromium"),
+            ("ai.perplexity.comet", "Comet"),
+        ] {
+            let source = try XCTUnwrap(ChromiumProfileUtil.source(for: id))
+            XCTAssertEqual(source.kind, .chromium)
+            XCTAssertEqual(ChromiumProfileUtil.profileArguments(for: "Profile 1", source: source), ["--profile-directory=Profile 1"])
+            XCTAssertEqual(source.localStatePath, "~/Library/Application Support/\(folder)/Local State")
+            let fixture = ChromiumProfileSource(bundleID: id, displayName: source.displayName,
+                                                localStatePath: file.path, profileLabel: source.profileLabel, kind: source.kind)
+            XCTAssertEqual(ChromiumProfileUtil.detectProfiles(for: fixture).map(\.displayName), ["Personal", "Work"])
+        }
+    }
+
+    func testFirefoxCombinesLegacyAndSelectableProfilesWithoutDuplicatePaths() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        for folder in ["Profiles/a", "Profiles/b", "Profiles/c", "Profile Groups"] {
+            try FileManager.default.createDirectory(at: root.appendingPathComponent(folder), withIntermediateDirectories: true)
+        }
+        let source = try XCTUnwrap(ChromiumProfileUtil.source(for: "org.mozilla.firefox"))
+        let fixture = ChromiumProfileSource(bundleID: source.bundleID, displayName: source.displayName,
+                                            localStatePath: root.path, profileLabel: source.profileLabel, kind: source.kind)
+        XCTAssertTrue(ChromiumProfileUtil.detectProfiles(for: fixture).isEmpty)
+        let ini = """
+        [Install123]
+        Default=Profiles/a
+        [Profile0]
+        Name=default-release
+        IsRelative=1
+        Path=Profiles/a
+        StoreID=group
+        [Profile1]
+        Name=Side Project
+        IsRelative=1
+        Path=Profiles/c
+        [Profile2]
+        Name=Removed
+        Path=Profiles/removed
+        """
+        try ini.write(to: root.appendingPathComponent("profiles.ini"), atomically: true, encoding: .utf8)
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(root.appendingPathComponent("Profile Groups/group.sqlite").path, &db), SQLITE_OK)
+        defer { sqlite3_close(db) }
+        let sql = "CREATE TABLE Profiles(path TEXT, name TEXT); INSERT INTO Profiles VALUES ('Profiles/a','Personal'),('Profiles/b','Work');"
+        XCTAssertEqual(sqlite3_exec(db, sql, nil, nil, nil), SQLITE_OK)
+        let profiles = ChromiumProfileUtil.detectProfiles(for: fixture)
+        XCTAssertNil(ChromiumProfileUtil.profileArguments(for: root.path, source: fixture))
+        XCTAssertEqual(ChromiumProfileUtil.profileArguments(for: "Profiles/b", source: fixture), ["--profile", root.appendingPathComponent("Profiles/b").path])
+        XCTAssertEqual(profiles.map(\.directoryName), ["Profiles/a", "Profiles/b", "Profiles/c"])
+        XCTAssertEqual(profiles.map(\.displayName), ["Personal", "Work", "Side Project"])
+    }
+
+    func testArdiaProfilesUseSessionOrderAndStableIDs() throws {
+        let source = try XCTUnwrap(ChromiumProfileUtil.source(for: "com.ardia.browser"))
+        XCTAssertEqual(source.localStatePath, "~/Library/Application Support/com.ardia.browser/session.json")
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        try Data(#"{"profiles":{"default":{"name":"Personal"},"p-work":{"name":"Work"}},"profileOrder":["p-work","gone","p-work","default"]}"#.utf8).write(to: file)
+        let fixture = ChromiumProfileSource(bundleID: source.bundleID, displayName: source.displayName,
+                                            localStatePath: file.path, profileLabel: source.profileLabel, kind: source.kind)
+        XCTAssertEqual(ChromiumProfileUtil.detectProfiles(for: fixture), [
+            ChromeProfile(directoryName: "p-work", displayName: "Work"),
+            ChromeProfile(directoryName: "default", displayName: "Personal"),
+        ])
+    }
+
+    func testArdiaOpensEveryLinkInTheSelectedProfileAndOnlyActivatesWhenRequested() {
+        let urls = [URL(string: "https://example.com/a")!, URL(string: "https://example.com/b")!]
+        let background = BrowserUtil.ardiaOperations(urls, profileID: "p-work", activates: false)
+        XCTAssertEqual(background.compactMap { $0["profile"] as? String }, ["p-work", "p-work"])
+        XCTAssertEqual(background.compactMap { $0["urls"] as? [String] }, urls.map { [$0.absoluteString] })
+        let foreground = BrowserUtil.ardiaOperations(urls, profileID: "p-work", activates: true)
+        XCTAssertEqual(foreground.compactMap { $0["op"] as? String }, ["open", "open", "tab.activate"])
+        XCTAssertEqual(foreground.last?["tab"] as? String, "$0")
+    }
+
     func testHeliumIsAPlainChromiumSource() {
         XCTAssertEqual(ChromiumProfileUtil.source(for: ChromiumProfileUtil.heliumBundleID)?.kind, .chromium)
     }
@@ -131,6 +280,22 @@ final class BrowserScanTests: XCTestCase {
         try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
             .write(to: contents.appendingPathComponent("Info.plist"))
         return app
+    }
+
+    func testUnlistedBrowsersNeedBothAFrameworkAndReadableChromiumProfiles() throws {
+        let app = try makeApp("Northwind.app", bundleID: "com.example.northwind")
+        let root = folder.appendingPathComponent("Northwind")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let file = root.appendingPathComponent("Local State")
+        try Data(#"{"profile":{"info_cache":{"Default":{"name":"Personal"}}}}"#.utf8).write(to: file)
+        XCTAssertNil(ChromiumProfileUtil.additionalSource(for: app, support: folder))
+        let framework = app.appendingPathComponent("Contents/Frameworks/Northwind Framework.framework")
+        try FileManager.default.createDirectory(at: framework, withIntermediateDirectories: true)
+        let source = try XCTUnwrap(ChromiumProfileUtil.additionalSource(for: app, support: folder))
+        XCTAssertEqual(source.kind, .chromium)
+        XCTAssertEqual(source.bundleID, "com.example.northwind")
+        try Data("{}".utf8).write(to: file)
+        XCTAssertNil(ChromiumProfileUtil.additionalSource(for: app, support: folder))
     }
 
     func testFindsBrowsersAtTheTopOfAFolderAndOneSubfolderDownButNotDeeper() throws {

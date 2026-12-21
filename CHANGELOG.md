@@ -5,6 +5,8 @@ Linkyard is a modified version of [Browserino](https://github.com/AlexStrNik/Bro
 ## Unreleased
 
 ### Added
+- Profiles for Brave, Vivaldi, Edge, Chromium, Comet and Firefox, including Firefox’s newer profile groups. Linkyard also detects compatible Chromium browsers with a standard profile folder. Settings can list Safari profiles and Search spaces. Those browsers handle routing themselves.
+- Ardia profiles appear in Settings, the picker and rules. Enable the Command Line plugin in Ardia to open links in a particular profile.
 - Settings → General can remove tracking parameters from links: `utm_source` and every other `utm_` tag, plus click IDs such as `fbclid`, `gclid` and `msclkid`, come out before your rules and the picker see the link. It's off by default.
 - A Prism picker effect, after the animation OpenBot plays when you restart it to update: a rainbow ring spreads from the pointer, reveals the picker behind it and bends it like glass as it passes.
 - **Recent Links** in the menu bar: the last five links Linkyard received, newest first, whether a rule opened them or the picker showed them. Choosing one opens the picker for it again without checking rules, for when the picker was missed or closed too soon, as with sign-in links that apps and command-line tools open. The list is kept in memory only and is gone when Linkyard quits.

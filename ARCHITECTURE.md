@@ -14,7 +14,10 @@
 
 | Kind | Browser | How |
 |---|---|---|
-| `chromium` | Chrome, Helium | `--profile-directory=<dir>` on a new app instance |
+| `ardia` | Ardia | `ardia apply` with the profile ID from `session.json`, on a serial background queue |
+| `firefox` | Firefox | Resolve a registered profile directory from `profiles.ini` and the read-only Profile Groups database before launching with `--profile` |
+| `native` | Safari, Search | Detect reads Safari profile rows from `SafariTabs.db` or Search spaces from `spaces.json` on demand. The browser handles routing on an ordinary URL open |
+| `chromium` | Chrome, Brave, Vivaldi, Edge, Chromium, Comet, Helium and compatible browsers | `--profile-directory=<dir>` on a new app instance |
 | `arc` | Arc | AppleScript: focus the space by ID, make a tab |
 | `dia` | Dia | Apple Events built by hand (`AppleEvents`): make a tab in the profile found by name, which also switches to it (Dia refuses the command-line flag) |
 | `zenContainers` | Zen | `ext+container:name=…&url=…`, handled by the "Open external links in a container" add-on; Zen's `force-container-workspace` pref moves the tab to its workspace |
@@ -27,7 +30,7 @@ Rescan (`BrowserUtil.loadBrowsers(in:)`) lists the apps LaunchServices returns f
 
 ## Profiles
 
-`ChromiumProfileUtil` (`Models/ChromeProfile.swift`) detects each source's profiles: Chrome and Helium from `Local State`, Arc spaces from `StorableSidebar.json` (cached by modification date), Dia by asking Dia over Apple Events when it's running (falling back to `Local State`), and Zen containers from the default Zen profile's `containers.json`. Detected profiles are merged with the stored ones so names, visibility and logos survive.
+`ChromiumProfileUtil` (`Models/ChromeProfile.swift`) detects each source's profiles: Ardia from its saved session in sidebar order (off the main thread), Chromium browsers from `Local State`, Arc spaces from `StorableSidebar.json` (cached by modification date), Dia by asking Dia over Apple Events when it's running (falling back to `Local State`), and Zen containers from the default Zen profile's `containers.json`. The Profiles pane probes unlisted browsers for a framework and a readable Chromium profile cache off the main thread. `BrowserProfiles` shares saved lists and visibility between the picker, rules and Settings. Existing per-browser keys stay unchanged. Additional lists and switches use `additionalProfiles` and `additionalProfilesEnabled`, keyed by bundle ID. Detected profiles are merged with the stored ones so names, visibility and logos survive.
 
 ## Settings
 

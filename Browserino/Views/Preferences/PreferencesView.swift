@@ -154,11 +154,16 @@ private struct SettingsSidebar: View {
     @AppStorage("rules") private var rules: [Rule] = []
     @AppStorage("rewrites") private var rewrites: [Rewrite] = []
     @AppStorage("apps") private var apps: [App] = []
-    @AppStorage("chromeProfiles") private var chromeProfiles: [ChromeProfile] = []
-    @AppStorage("arcProfiles") private var arcProfiles: [ChromeProfile] = []
-    @AppStorage("diaProfiles") private var diaProfiles: [ChromeProfile] = []
-    @AppStorage("zenProfiles") private var zenProfiles: [ChromeProfile] = []
-    @AppStorage("heliumProfiles") private var heliumProfiles: [ChromeProfile] = []
+    private var browserProfiles = BrowserProfiles()
+
+    private var profileIndex: [(ChromiumProfileSource, [ChromeProfile])] {
+        let saved = browserProfiles.byBundleID
+        let known = ChromiumProfileUtil.sources.filter { ChromiumProfileUtil.appURL(for: $0) != nil }
+        return known.map { ($0, saved[$0.bundleID] ?? []) } + BrowserUtil.firstCopyOfEachBrowser(browsers).compactMap { app in
+            guard let source = browserProfiles.savedSource(for: app) else { return nil }
+            return (source, saved[source.bundleID] ?? [])
+        }
+    }
 
     private var results: [SettingsSearchItem] {
         SettingsSearch.results(
@@ -166,13 +171,7 @@ private struct SettingsSidebar: View {
             in: SettingsSearch.index(
                 browsers: browsers,
                 hiddenBrowsers: hiddenBrowsers,
-                profiles: [
-                    (ChromiumProfileUtil.chromeSource, chromeProfiles),
-                    (ChromiumProfileUtil.arcSource, arcProfiles),
-                    (ChromiumProfileUtil.diaSource, diaProfiles),
-                    (ChromiumProfileUtil.zenSource, zenProfiles),
-                    (ChromiumProfileUtil.heliumSource, heliumProfiles),
-                ].filter { ChromiumProfileUtil.appURL(for: $0.0) != nil },
+                profiles: profileIndex,
                 rules: rules,
                 rewrites: rewrites,
                 apps: apps
