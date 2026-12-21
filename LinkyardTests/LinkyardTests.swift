@@ -825,14 +825,31 @@ final class SettingsBackupTests: XCTestCase {
         XCTAssertTrue(JSONSerialization.isValidJSONObject(settings))
     }
 
-    func testAResetKeepsTheUpdateChoice() throws {
+    func testAnExportHasOnlyTheAppsOwnJSONSettingsAndNotThisMacsAccessibilityPrompt() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let registered = "linkyard-tests-registered-\(UUID().uuidString)"
+        defaults.register(defaults: [registered: "Acme"])
+        defaults.set("[]", forKey: "rules")
+        defaults.set(Date(), forKey: "lastSeen")
+        defaults.set(Data([1, 2, 3]), forKey: "lastIcon")
+        defaults.set("1.3.2", forKey: AccessibilityPermission.promptedKey)
+
+        let settings = SettingsFile.exported(from: defaults, domain: suite)
+        XCTAssertEqual(defaults.string(forKey: registered), "Acme")
+        XCTAssertEqual(Set(settings.keys), ["rules"])
+        XCTAssertNoThrow(try SettingsFile.encoded(settings))
+    }
+
+    func testAResetKeepsTheUpdateChoiceAndThisMacsAccessibilityPrompt() throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defaults.set("[]", forKey: "rules")
         defaults.set(false, forKey: "SUEnableAutomaticChecks")
+        defaults.set("1.3.2", forKey: AccessibilityPermission.promptedKey)
 
         GeneralTab.resetSettings(in: defaults)
         XCTAssertNil(defaults.object(forKey: "rules"))
         XCTAssertEqual(defaults.object(forKey: "SUEnableAutomaticChecks") as? Bool, false)
+        XCTAssertEqual(defaults.string(forKey: AccessibilityPermission.promptedKey), "1.3.2")
     }
 }
 
@@ -1005,9 +1022,15 @@ final class SettingsFolderSyncTests: XCTestCase {
         let (defaults, _) = try syncWithEmptyFolder()
         XCTAssertNil(fileSettings()?[SettingsFolderSync.folderKey])
 
-        try writeFile([SettingsFolderSync.folderKey: "/Volumes/Northwind", "rules": #"[{"regex":"northwind.com"}]"#])
+        defaults.set("1.3.2", forKey: AccessibilityPermission.promptedKey)
+        try writeFile([
+            SettingsFolderSync.folderKey: "/Volumes/Northwind",
+            AccessibilityPermission.promptedKey: "1.4.0",
+            "rules": #"[{"regex":"northwind.com"}]"#,
+        ])
         waitUntil { defaults.string(forKey: "rules") == #"[{"regex":"northwind.com"}]"# }
         XCTAssertEqual(defaults.string(forKey: SettingsFolderSync.folderKey), folder.path)
+        XCTAssertEqual(defaults.string(forKey: AccessibilityPermission.promptedKey), "1.3.2")
 
         GeneralTab.resetSettings(in: defaults)
         XCTAssertEqual(defaults.string(forKey: SettingsFolderSync.folderKey), folder.path)
