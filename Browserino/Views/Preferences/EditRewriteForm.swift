@@ -84,7 +84,7 @@ struct RewriteForm: View {
     @ViewBuilder
     private var result: some View {
         if let replaced = draft.replacingMatches(in: testLink) {
-            if let url = URL(rewrittenLink: replaced) {
+            if let url = draft.rewritten(testLink) {
                 VStack(alignment: .trailing, spacing: 2) {
                     Text(url.absoluteString)
                         .font(.body.monospaced())
@@ -96,7 +96,7 @@ struct RewriteForm: View {
                     }
                 }
             } else {
-                Text("\(replaced) isn't a link, so this rewrite is skipped.")
+                Text("\(replaced) isn't a link this rewrite can open, so it's skipped.")
                     .foregroundStyle(.red)
             }
         } else {

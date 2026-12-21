@@ -234,6 +234,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
         }
 
+        let isSingleLink = processedUrls.count == 1
         let rewritten = rewrites.route(processedUrls)
         rewritten.apps.forEach(openInDefaultApp)
         processedUrls = rewritten.links
@@ -244,7 +245,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let sourceContext = SourceRuleContext(application: lastSourceApplication)
         let shouldBypassRules = isCommandKeyPressed()
 
-        if processedUrls.count == 1 && !shouldBypassRules {
+        if isSingleLink && !shouldBypassRules {
             let urlString = processedUrls.first!.absoluteString
 
             for rule in rules {

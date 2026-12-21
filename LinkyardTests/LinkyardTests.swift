@@ -921,6 +921,28 @@ final class RewriteTests: XCTestCase {
         XCTAssertEqual([Rewrite(pattern: #"^https://example\.com"#, replacement: "https://")].apply(to: link), link)
     }
 
+    func testAPatternThatMatchesTheWholeLinkReplacesItOnce() {
+        let proxy = Rewrite(pattern: "(.*)", replacement: "https://proxy.example.com/?u=$1")
+
+        XCTAssertEqual([proxy].apply(to: url("https://acme.example.org/x")), url("https://proxy.example.com/?u=https://acme.example.org/x"))
+    }
+
+    func testAnEmptyPatternNeverApplies() {
+        let link = url("https://example.com/acme")
+
+        XCTAssertNil(Rewrite(pattern: "", replacement: "slack://channel").replacingMatches(in: link.absoluteString))
+        XCTAssertEqual([Rewrite(pattern: "", replacement: "slack://channel")].apply(to: link), link)
+    }
+
+    func testOnlyTheReplacementCanTakeALinkToAnotherScheme() {
+        let unwrap = Rewrite(pattern: #"^https://redirect\.example\.com/url\?q=(.*)"#, replacement: "$1")
+        let local = url("https://redirect.example.com/url?q=file:///Applications/Calculator.app")
+        let web = url("https://redirect.example.com/url?q=https://example.com/acme")
+
+        XCTAssertEqual([unwrap].route([local, web]).apps, [])
+        XCTAssertEqual([unwrap].route([local, web]).links, [local, url("https://example.com/acme")])
+    }
+
     func testThePatternIgnoresCase() {
         XCTAssertEqual([Rewrite.slack].apply(to: url("https://APP.Slack.com/client/T123/C456")), url("slack://channel?team=T123&id=C456"))
     }
@@ -1007,6 +1029,15 @@ final class RewriteRoutingTests: XCTestCase {
     func testOfSeveralLinksOnlyTheOneRewrittenToSlackSkipsThePicker() throws {
         XCTAssertEqual(
             try open(["https://app.slack.com/client/T123/C456", "https://example.com/acme"], rewrites: [.slack]),
+            ["app: slack://channel?team=T123&id=C456", "picker: https://example.com/acme"]
+        )
+    }
+
+    func testRulesStillSkipSeveralLinksOpenedTogetherWhenOneGoesToAnApp() throws {
+        let rules = [Rule(regex: #"^https://example\.com/acme$"#, app: URL(fileURLWithPath: "/Applications/Safari.app"))]
+
+        XCTAssertEqual(
+            try open(["https://app.slack.com/client/T123/C456", "https://example.com/acme"], rewrites: [.slack], rules: rules),
             ["app: slack://channel?team=T123&id=C456", "picker: https://example.com/acme"]
         )
     }
