@@ -16,6 +16,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var promptView: NSHostingView<PromptView>?
     private var pickerLinks = PickerLinks()
     private var pickerTopLeft: NSPoint?
+    private var launchHold = PickerLaunchHold()
     private var preferencesWindow: NSWindow?
     private var lastSourceApplication: SourceApplicationSnapshot?
     
@@ -92,9 +93,26 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func activeApplicationDidChange(_ notification: Notification) {
-        rememberSourceApplication(
-            notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-        )
+        let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+        appDidComeForward(application?.bundleIdentifier)
+        rememberSourceApplication(application)
+    }
+
+    /// While an app opened behind the picker launches, the picker takes focus back when that app comes forward; any
+    /// other app coming forward is the user leaving the picker.
+    func appDidComeForward(_ bundleID: String?) {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard bundleID != Bundle.main.bundleIdentifier, launchHold.isHolding(at: now) else {
+            return
+        }
+
+        if launchHold.takesFocusBack(from: bundleID, at: now) {
+            takePickerFocusBack()
+            endLaunchHold(after: PickerLaunchHold.grace)
+        } else {
+            launchHold = PickerLaunchHold()
+            closePicker()
+        }
     }
 
     private func rememberSourceApplication(_ application: NSRunningApplication?) {
@@ -250,6 +268,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if !route.pickerURLs.isEmpty {
             showPicker(urls: route.pickerURLs, isPreview: false)
         }
+        if !activates {
+            holdPicker(whileLaunching: route.appURLs.compactMap(appToOpen) + route.ruleOpens.map(\.rule.app))
+        }
 
         for url in route.appURLs {
             openInDefaultApp(url, activates: activates)
@@ -275,7 +296,52 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func hasApp(for url: URL) -> Bool {
-        NSWorkspace.shared.urlForApplication(toOpen: url) != nil
+        appToOpen(url) != nil
+    }
+
+    func appToOpen(_ url: URL) -> URL? {
+        NSWorkspace.shared.urlForApplication(toOpen: url)
+    }
+
+    /// The app's bundle ID while it isn't running, so opening a link launches it.
+    func launchingBundleID(of app: URL) -> String? {
+        guard let bundleID = Bundle(url: app)?.bundleIdentifier,
+              NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty
+        else {
+            return nil
+        }
+
+        return bundleID
+    }
+
+    private func holdPicker(whileLaunching apps: [URL]) {
+        let launching = Set(apps.compactMap(launchingBundleID(of:)))
+        guard !launching.isEmpty else {
+            return
+        }
+
+        launchHold.start(launching, at: ProcessInfo.processInfo.systemUptime)
+        endLaunchHold(after: PickerLaunchHold.launchTimeout)
+    }
+
+    /// Checks just after the hold's deadline, so the hold is over by then.
+    private func endLaunchHold(after delay: TimeInterval) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay + 0.1) { [weak self] in
+            guard let self, self.launchHold.end(at: ProcessInfo.processInfo.systemUptime), self.selectorWindow?.isKeyWindow != true else {
+                return
+            }
+
+            self.closePicker()
+        }
+    }
+
+    func takePickerFocusBack() {
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        selectorWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    func closePicker() {
+        selectorWindow?.close()
     }
 
     /// Opens the picker with a sample link, without rules, so Settings can preview the animation.
@@ -366,9 +432,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     
     func windowDidResignKey(_ notification: Notification) {
-        if selectorWindow!.hidesOnDeactivate {
+        if selectorWindow!.hidesOnDeactivate && !launchHold.isHolding(at: ProcessInfo.processInfo.systemUptime) {
             selectorWindow!.close()
         }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        launchHold = PickerLaunchHold()
     }
 
     /// The visible frame of the screen under the pointer. While displays are connected or disconnected, the pointer

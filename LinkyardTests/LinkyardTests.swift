@@ -1540,6 +1540,24 @@ final class PickerFocusTests: XCTestCase {
         override func showPicker(urls: [URL], isPreview: Bool) {
             events += urls.map { "picker: \($0.absoluteString)" }
         }
+
+        var notRunning: Set<String> = []
+
+        override func appToOpen(_ url: URL) -> URL? {
+            url.scheme == "slack" ? URL(fileURLWithPath: "/Applications/Slack.app") : nil
+        }
+
+        override func launchingBundleID(of app: URL) -> String? {
+            notRunning.contains(app.lastPathComponent) ? app.lastPathComponent : nil
+        }
+
+        override func takePickerFocusBack() {
+            events.append("picker takes focus back")
+        }
+
+        override func closePicker() {
+            events.append("picker closes")
+        }
     }
 
     private static var neverReleased: [AppDelegate] = []
@@ -1554,14 +1572,27 @@ final class PickerFocusTests: XCTestCase {
     }
 
     private func open(_ links: [String], pickerOpen: Bool = false) throws -> [String] {
+        try delegate(opening: links, pickerOpen: pickerOpen).events
+    }
+
+    private func delegate(opening links: [String], pickerOpen: Bool = false, notRunning: Set<String> = []) throws -> RecordingAppDelegate {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defaults.set([Rule(regex: #"^https://example\.com/"#, app: URL(fileURLWithPath: "/Applications/Safari.app"))].rawValue, forKey: "rules")
         defaults.set([Rewrite(pattern: #"^https://app\.slack\.com/client/(T\w+)/(C\w+).*"#, replacement: "slack://channel?team=$1&id=$2")].rawValue, forKey: "rewrites")
         let delegate = RecordingAppDelegate(defaults: defaults)
         Self.neverReleased.append(delegate)
         delegate.pickerOpen = pickerOpen
+        delegate.notRunning = notRunning
         delegate.application(NSApplication.shared, open: try links.map { try XCTUnwrap(URL(string: $0)) })
-        return delegate.events
+        return delegate
+    }
+
+    /// The events after the links opened, as apps come forward.
+    private func events(opening links: [String], notRunning: Set<String>, thenForward bundleIDs: [String?]) throws -> [String] {
+        let delegate = try delegate(opening: links, notRunning: notRunning)
+        let opened = delegate.events.count
+        bundleIDs.forEach(delegate.appDidComeForward)
+        return Array(delegate.events.dropFirst(opened))
     }
 
     func testALinkARuleOpensBringsItsBrowserForward() throws {
@@ -1582,6 +1613,95 @@ final class PickerFocusTests: XCTestCase {
     func testWhileThePickerIsOpenALinkARuleOpensStaysBehindIt() throws {
         XCTAssertEqual(try open([ruled], pickerOpen: true), ["rule behind: \(ruled)"])
         XCTAssertEqual(try open([slackWeb], pickerOpen: true), ["app behind: \(slackApp)"])
+    }
+
+    func testABrowserLaunchedBehindThePickerGetsFocusTakenBackEachTimeItComesForward() throws {
+        XCTAssertEqual(
+            try events(opening: [ruled, unruled], notRunning: ["Safari.app"], thenForward: ["Safari.app", "Safari.app"]),
+            ["picker takes focus back", "picker takes focus back"]
+        )
+    }
+
+    func testAnAppLaunchedBehindThePickerForARewrittenLinkGetsFocusTakenBackToo() throws {
+        XCTAssertEqual(
+            try events(opening: [slackWeb, unruled], notRunning: ["Slack.app"], thenForward: ["Slack.app"]),
+            ["picker takes focus back"]
+        )
+    }
+
+    func testABrowserThatWasAlreadyRunningCanTakeFocusFromThePicker() throws {
+        XCTAssertEqual(try events(opening: [ruled, unruled], notRunning: [], thenForward: ["Safari.app"]), [])
+    }
+
+    func testABrowserLaunchedInFrontKeepsFocus() throws {
+        XCTAssertEqual(try events(opening: [ruled], notRunning: ["Safari.app"], thenForward: ["Safari.app"]), [])
+    }
+
+    func testAnotherAppComingForwardWhileABrowserLaunchesClosesThePickerAndEndsTheWait() throws {
+        XCTAssertEqual(
+            try events(opening: [ruled, unruled], notRunning: ["Safari.app"], thenForward: ["Notes.app", "Safari.app"]),
+            ["picker closes"]
+        )
+    }
+
+    func testLinkyardComingForwardIsNotAnotherApp() throws {
+        XCTAssertEqual(
+            try events(opening: [ruled, unruled], notRunning: ["Safari.app"], thenForward: [Bundle.main.bundleIdentifier]),
+            []
+        )
+    }
+
+    func testClosingThePickerEndsTheWait() throws {
+        let delegate = try delegate(opening: [ruled, unruled], notRunning: ["Safari.app"])
+        delegate.windowWillClose(Notification(name: NSWindow.willCloseNotification))
+        let closed = delegate.events.count
+
+        delegate.appDidComeForward("Safari.app")
+
+        XCTAssertEqual(delegate.events.count, closed)
+    }
+}
+
+final class PickerLaunchHoldTests: XCTestCase {
+    func testHoldsUntilTheLaunchTimesOut() {
+        var hold = PickerLaunchHold()
+        hold.start(["Safari"], at: 100)
+
+        XCTAssertTrue(hold.isHolding(at: 100 + PickerLaunchHold.launchTimeout - 0.01))
+        XCTAssertFalse(hold.isHolding(at: 100 + PickerLaunchHold.launchTimeout))
+    }
+
+    func testAfterTheLaunchingAppComesForwardItHoldsForTheGraceOnly() {
+        var hold = PickerLaunchHold()
+        hold.start(["Safari"], at: 0)
+
+        XCTAssertTrue(hold.takesFocusBack(from: "Safari", at: 2))
+        XCTAssertTrue(hold.takesFocusBack(from: "Safari", at: 2.5))
+        XCTAssertTrue(hold.isHolding(at: 2 + PickerLaunchHold.grace - 0.01))
+        XCTAssertFalse(hold.isHolding(at: 2 + PickerLaunchHold.grace))
+        XCTAssertFalse(hold.takesFocusBack(from: "Safari", at: 2 + PickerLaunchHold.grace))
+    }
+
+    func testOnlyALaunchingAppHasFocusTakenBack() {
+        var hold = PickerLaunchHold()
+        hold.start(["Safari"], at: 0)
+
+        XCTAssertFalse(hold.takesFocusBack(from: "Notes", at: 1))
+        XCTAssertFalse(hold.takesFocusBack(from: nil, at: 1))
+        XCTAssertTrue(hold.isHolding(at: 1))
+    }
+
+    func testEndsOnceEveryLaunchIsOverAndOnlyOnce() {
+        var hold = PickerLaunchHold()
+        XCTAssertFalse(hold.end(at: 0))
+
+        hold.start(["Safari", "Slack"], at: 0)
+        XCTAssertTrue(hold.takesFocusBack(from: "Safari", at: 1))
+
+        XCTAssertFalse(hold.end(at: 5))
+        XCTAssertTrue(hold.end(at: PickerLaunchHold.launchTimeout))
+        XCTAssertFalse(hold.end(at: PickerLaunchHold.launchTimeout + 1))
+        XCTAssertFalse(hold.isHolding(at: PickerLaunchHold.launchTimeout + 1))
     }
 }
 
