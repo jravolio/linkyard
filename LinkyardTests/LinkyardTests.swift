@@ -226,7 +226,7 @@ final class LinkRoutingTests: XCTestCase {
     func testOneLinkARuleMatchesOpensWithThatRule() {
         let route = LinkRouting.route([second], rules: [acmeRule], sourceBundleID: nil, windowTitle: { nil }, bypassRules: false)
 
-        XCTAssertEqual(route.ruleOpens, [LinkRouting.RuleOpen(url: second, rule: acmeRule)])
+        XCTAssertEqual(route.ruleOpens, [LinkRouting.RuleOpen(rule: acmeRule, urls: [second])])
         XCTAssertEqual(route.pickerURLs, [])
     }
 
@@ -246,7 +246,16 @@ final class LinkRoutingTests: XCTestCase {
     func testEachLinkInOneEventIsCheckedAgainstTheRules() {
         let route = LinkRouting.route([first, second], rules: [acmeRule], sourceBundleID: nil, windowTitle: { nil }, bypassRules: false)
 
-        XCTAssertEqual(route.ruleOpens, [LinkRouting.RuleOpen(url: second, rule: acmeRule)])
+        XCTAssertEqual(route.ruleOpens, [LinkRouting.RuleOpen(rule: acmeRule, urls: [second])])
+        XCTAssertEqual(route.pickerURLs, [first])
+    }
+
+    func testLinksForTheSameRuleOpenInOneGo() {
+        let third = URL(string: "https://example.org/c")!
+
+        let route = LinkRouting.route([second, first, third], rules: [acmeRule], sourceBundleID: nil, windowTitle: { nil }, bypassRules: false)
+
+        XCTAssertEqual(route.ruleOpens, [LinkRouting.RuleOpen(rule: acmeRule, urls: [second, third])], "one browser launch or script for both example.org links")
         XCTAssertEqual(route.pickerURLs, [first])
     }
 
@@ -260,7 +269,7 @@ final class LinkRoutingTests: XCTestCase {
     func testLinkyardOpenLinksAreUnwrappedEvenAmongSeveralLinks() {
         let route = LinkRouting.route([first, wrapped(second)], rules: [acmeRule], sourceBundleID: nil, windowTitle: { nil }, bypassRules: false)
 
-        XCTAssertEqual(route.ruleOpens, [LinkRouting.RuleOpen(url: second, rule: acmeRule)])
+        XCTAssertEqual(route.ruleOpens, [LinkRouting.RuleOpen(rule: acmeRule, urls: [second])])
         XCTAssertEqual(route.pickerURLs, [first])
     }
 
@@ -309,6 +318,16 @@ final class PickerLinksTests: XCTestCase {
 
         links.receive([first, second], isPreview: false, pickerIsOpen: true)
 
+        XCTAssertEqual(links.urls, [first, second])
+    }
+
+    func testALinkSentTwiceInOneEventIsHeldOnce() {
+        var links = PickerLinks()
+
+        links.receive([first, first], isPreview: false, pickerIsOpen: false)
+        XCTAssertEqual(links.urls, [first])
+
+        links.receive([second, second], isPreview: false, pickerIsOpen: true)
         XCTAssertEqual(links.urls, [first, second])
     }
 

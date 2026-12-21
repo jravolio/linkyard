@@ -2,8 +2,8 @@ import Foundation
 
 enum LinkRouting {
     struct RuleOpen: Equatable {
-        let url: URL
         let rule: Rule
+        var urls: [URL]
     }
 
     struct Route {
@@ -20,7 +20,11 @@ enum LinkRouting {
             }
 
             if let rule {
-                route.ruleOpens.append(RuleOpen(url: url, rule: rule))
+                if let index = route.ruleOpens.firstIndex(where: { $0.rule == rule }) {
+                    route.ruleOpens[index].urls.append(url)
+                } else {
+                    route.ruleOpens.append(RuleOpen(rule: rule, urls: [url]))
+                }
             } else {
                 route.pickerURLs.append(url)
             }
@@ -52,15 +56,16 @@ struct PickerLinks {
 
     @discardableResult
     mutating func receive(_ newURLs: [URL], isPreview: Bool, pickerIsOpen: Bool) -> Bool {
-        if pickerIsOpen && !isPreview && !self.isPreview {
-            let added = newURLs.filter { !urls.contains($0) }
-            urls += added
-            return true
+        let joins = pickerIsOpen && !isPreview && !self.isPreview
+        if !joins {
+            urls = []
+            self.isPreview = isPreview
+            openID += 1
         }
 
-        urls = newURLs
-        self.isPreview = isPreview
-        openID += 1
-        return false
+        for url in newURLs where !urls.contains(url) {
+            urls.append(url)
+        }
+        return joins
     }
 }

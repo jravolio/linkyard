@@ -219,7 +219,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         )
 
         for open in route.ruleOpens {
-            BrowserUtil.openURL([open.url], app: open.rule.app, isIncognito: false, profileDirectory: open.rule.profileDirectory)
+            BrowserUtil.openURL(open.urls, app: open.rule.app, isIncognito: false, profileDirectory: open.rule.profileDirectory)
         }
 
         if !route.pickerURLs.isEmpty {
