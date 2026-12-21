@@ -1,0 +1,32 @@
+name: Feature request
+description: Suggest something new for Linkyard to do.
+type: Feature
+labels:
+  - enhancement
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you're trying to do
+      description: The situation, and what gets in the way today. Start from the problem rather than the solution.
+      placeholder: Links from the Northwind Slack should open in my Work profile, but Slack opens every link the same way.
+    validations:
+      required: true
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you'd like Linkyard to do
+      description: If another app does this well, name it.
+
+  - type: textarea
+    id: workaround
+    attributes:
+      label: What you do today instead
+
+  - type: checkboxes
+    id: build
+    attributes:
+      label: Building it
+      options:
+        - label: I'd like to build this myself, and I'll wait for a go-ahead on the approach here before opening a PR.

@@ -1,0 +1,106 @@
+name: Bug report
+description: Something in Linkyard is broken, crashes or stopped working.
+type: Bug
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! One problem per issue, please. An idea for something new goes in a feature request.
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you file
+      options:
+        - label: I'm on the latest Linkyard (menu bar › **Check for Updates…**).
+          required: true
+        - label: I searched the [open and closed issues](https://github.com/jravolio/linkyard/issues?q=is%3Aissue) and didn't find this one.
+          required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Linkyard version
+      description: Settings › About shows it.
+      placeholder: "1.3.2"
+    validations:
+      required: true
+
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      description: Apple menu › About This Mac shows it.
+      placeholder: "macOS 15.5"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install
+    attributes:
+      label: How you installed Linkyard
+      description: A build of your own loses Accessibility and Automation every time it's rebuilt, so window-title rules, Arc and Dia stop working until you allow them again.
+      options:
+        - Release zip from GitHub
+        - Built from source or run from Xcode
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: browsers
+    attributes:
+      label: Browsers and profiles involved
+      description: The browsers, and the profiles or spaces, the link should have opened in and did open in. Add their versions if you know them.
+      placeholder: Chrome 143 with Personal and Work profiles, Arc with a Work space
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Where you clicked the link, and any rule, shortcut or modifier key involved.
+      placeholder: |
+        1. Add a rule: host contains northwind.example, open in Chrome › Work
+        2. Click a northwind.example link in Slack
+        3. The picker opens instead of Chrome
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      placeholder: The link opens in Chrome's Work profile.
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead
+      description: For a crash, what you were doing when it happened.
+      placeholder: The picker opened, and choosing Work opened the link in Personal.
+    validations:
+      required: true
+
+  - type: upload
+    id: files
+    attributes:
+      label: Crash report, screenshots or a recording
+      description: |
+        For a crash, open Finder, choose Go › Go to Folder…, enter `~/Library/Logs/DiagnosticReports`, then zip the newest `Linkyard-….ips` file and upload the zip.
+    validations:
+      required: false
+      accept: ".zip,.txt,.log,.png,.jpg,.jpeg,.gif,.mov,.mp4"
+
+  - type: textarea
+    id: settings
+    attributes:
+      label: Settings
+      description: |
+        For a rule or profile problem, run `defaults read io.github.jravolio.Linkyard` in Terminal and paste the output here. It lists your rules and profile names, so remove anything private first.
+      render: text
