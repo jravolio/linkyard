@@ -13,22 +13,27 @@ enum SettingsFile {
         key.hasPrefix("SU") || key == SettingsFolderSync.folderKey || key == AccessibilityPermission.promptedKey
     }
 
+    static func isSetting(_ key: String) -> Bool {
+        !isKeptOnThisMac(key) &&
+        !key.contains("NS") &&
+        !key.contains("com.apple.") &&
+        !key.contains("Apple") &&
+        !key.contains("METAL") &&
+        !key.contains("KB_") &&
+        !key.contains("cloud.") &&
+        !key.starts(with: "_") &&
+        !key.starts(with: "AK") &&
+        key != "shouldShowRSVPDataDetectors" &&
+        key != "MultipleSessionEnabled" &&
+        key != "WebAutomaticSpellingCorrectionEnabled" &&
+        key != "Country" &&
+        !key.contains("KeyRepeat") &&
+        !key.contains("NavPanel")
+    }
+
     static func exported(from defaults: UserDefaults, domain: String) -> [String: Any] {
         (defaults.persistentDomain(forName: domain) ?? [:]).filter { key, value in
-            !isKeptOnThisMac(key) &&
-            !key.contains("NS") &&
-            !key.contains("com.apple.") &&
-            !key.contains("Apple") &&
-            !key.contains("METAL") &&
-            !key.contains("KB_") &&
-            !key.contains("cloud.") &&
-            !key.starts(with: "_") &&
-            !key.starts(with: "AK") &&
-            key != "shouldShowRSVPDataDetectors" &&
-            key != "MultipleSessionEnabled" &&
-            key != "WebAutomaticSpellingCorrectionEnabled" &&
-            key != "Country" &&
-            JSONSerialization.isValidJSONObject([value])
+            isSetting(key) && JSONSerialization.isValidJSONObject([value])
         }
     }
 
@@ -48,7 +53,7 @@ enum SettingsFile {
     }
 
     static func apply(_ settings: [String: Any], to defaults: UserDefaults) {
-        for (key, value) in settings where !isKeptOnThisMac(key) {
+        for (key, value) in settings where isSetting(key) {
             defaults.set(value, forKey: key)
         }
     }
@@ -78,6 +83,7 @@ final class SettingsFolderSync: ObservableObject {
     private var pendingWrite: DispatchWorkItem?
     private var folderSource: DispatchSourceFileSystemObject?
     private var fileSource: DispatchSourceFileSystemObject?
+    private var synced: [String: Any]?
     private var writes = 0
 
     init(defaults: UserDefaults, domain: String, writeDelay: TimeInterval = 1) {
@@ -107,6 +113,17 @@ final class SettingsFolderSync: ObservableObject {
         start(folder)
     }
 
+    func writePendingChanges() {
+        queue.sync {
+            guard let pendingWrite else {
+                return
+            }
+            pendingWrite.cancel()
+            self.pendingWrite = nil
+            writeFile()
+        }
+    }
+
     func stop() {
         guard folder != nil else {
             return
@@ -123,6 +140,7 @@ final class SettingsFolderSync: ObservableObject {
             fileSource?.cancel()
             fileSource = nil
             file = nil
+            synced = nil
         }
     }
 
@@ -138,16 +156,26 @@ final class SettingsFolderSync: ObservableObject {
         }
         queue.async { [self] in
             self.file = file
-            folderSource = makeSource(for: folder, events: .write) { [weak self] in
-                self?.watchFile()
-                self?.applyFile()
-            }
-            watchFile()
-            if FileManager.default.fileExists(atPath: file.path) {
-                applyFile()
-            } else {
-                writeFile()
-            }
+            connect()
+        }
+    }
+
+    private func connect() {
+        guard let file else {
+            return
+        }
+        folderSource = makeSource(for: file.deletingLastPathComponent(), events: .write) { [weak self] in
+            self?.watchFile()
+            self?.applyFile()
+        }
+        guard folderSource != nil else {
+            return
+        }
+        watchFile()
+        if FileManager.default.fileExists(atPath: file.path) {
+            applyFile()
+        } else {
+            writeFile()
         }
     }
 
@@ -155,7 +183,15 @@ final class SettingsFolderSync: ObservableObject {
         queue.async { [self] in
             pendingWrite?.cancel()
             let write = DispatchWorkItem { [weak self] in
-                self?.writeFile()
+                guard let self else {
+                    return
+                }
+                pendingWrite = nil
+                if folderSource == nil {
+                    connect()
+                } else {
+                    writeFile()
+                }
             }
             pendingWrite = write
             queue.asyncAfter(deadline: .now() + writeDelay, execute: write)
@@ -168,10 +204,12 @@ final class SettingsFolderSync: ObservableObject {
         }
         let settings = SettingsFile.exported(from: defaults, domain: domain)
         if let current = try? SettingsFile.read(from: file), NSDictionary(dictionary: current).isEqual(to: settings) {
+            synced = settings
             return
         }
         do {
             try SettingsFile.encoded(settings).write(to: file, options: .atomic)
+            synced = settings
             writes += 1
         } catch {
             print("Couldn't write \(file.path): \(error.localizedDescription)")
@@ -180,8 +218,12 @@ final class SettingsFolderSync: ObservableObject {
 
     private func applyFile() {
         guard let file, let settings = try? SettingsFile.read(from: file),
-              !NSDictionary(dictionary: settings).isEqual(to: SettingsFile.exported(from: defaults, domain: domain))
+              synced.map({ !NSDictionary(dictionary: $0).isEqual(to: settings) }) ?? true
         else {
+            return
+        }
+        synced = settings
+        guard !NSDictionary(dictionary: settings).isEqual(to: SettingsFile.exported(from: defaults, domain: domain)) else {
             return
         }
         DispatchQueue.main.async { [self] in

@@ -72,6 +72,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        SettingsFolderSync.shared.writePendingChanges()
+    }
+
     @objc private func activeApplicationDidChange(_ notification: Notification) {
         rememberSourceApplication(
             notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication

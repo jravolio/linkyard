@@ -1084,6 +1084,67 @@ final class SettingsFolderSyncTests: XCTestCase {
         XCTAssertEqual(work.defaults.string(forKey: SettingsFolderSync.folderKey), folder.path)
     }
 
+    func testAChangeWaitingToBeWrittenSurvivesAnotherFileChangingInTheFolder() throws {
+        let (defaults, sync) = try syncWithEmptyFolder()
+
+        defaults.set(#"[{"regex":"acme.com"}]"#, forKey: "rules")
+        try Data("Northwind".utf8).write(to: folder.appendingPathComponent("notes.txt"))
+        waitUntil { sync.writeCount == 2 }
+        settle()
+        XCTAssertEqual(defaults.string(forKey: "rules"), #"[{"regex":"acme.com"}]"#)
+        XCTAssertEqual(fileSettings()?["rules"] as? String, #"[{"regex":"acme.com"}]"#)
+    }
+
+    func testAChangeMadeJustBeforeQuittingSurvivesTheNextLaunch() throws {
+        let mac = try makeMac(rules: "[]")
+        var sync: SettingsFolderSync? = SettingsFolderSync(defaults: mac.defaults, domain: mac.domain, writeDelay: 0.2)
+        sync?.choose(folder)
+        waitUntil { sync?.writeCount == 1 }
+
+        mac.defaults.set(#"[{"regex":"acme.com"}]"#, forKey: "rules")
+        sync?.writePendingChanges()
+        sync = nil
+        let relaunched = makeSync(mac)
+        relaunched.resume()
+        settle()
+        XCTAssertEqual(mac.defaults.string(forKey: "rules"), #"[{"regex":"acme.com"}]"#)
+        XCTAssertEqual(fileSettings()?["rules"] as? String, #"[{"regex":"acme.com"}]"#)
+    }
+
+    func testMacOSSettingsInAnOldExportStayOutOfLinkyard() throws {
+        let mac = try makeMac(rules: "[]")
+        try writeFile(["rules": #"[{"regex":"northwind.com"}]"#, "KeyRepeat": 2, "InitialKeyRepeat": 15, "NavPanelFileListModeForOpenMode": 1])
+        let sync = makeSync(mac)
+
+        sync.choose(folder)
+        waitUntil { mac.defaults.string(forKey: "rules") == #"[{"regex":"northwind.com"}]"# }
+        settle()
+        let domain = mac.defaults.persistentDomain(forName: mac.domain) ?? [:]
+        XCTAssertNil(domain["KeyRepeat"])
+        XCTAssertNil(domain["InitialKeyRepeat"])
+        XCTAssertNil(domain["NavPanelFileListModeForOpenMode"])
+        XCTAssertNil(fileSettings()?["KeyRepeat"])
+    }
+
+    func testAFolderThatAppearsAfterLaunchIsPickedUp() throws {
+        let later = folder.deletingLastPathComponent().appendingPathComponent("Later", isDirectory: true)
+        let mac = try makeMac(rules: #"[{"regex":"acme.com"}]"#)
+        mac.defaults.set(later.path, forKey: SettingsFolderSync.folderKey)
+        let sync = makeSync(mac)
+        sync.resume()
+        settle()
+
+        try FileManager.default.createDirectory(at: later, withIntermediateDirectories: true)
+        let otherMac = try makeMac(rules: #"[{"regex":"northwind.com"}]"#)
+        try SettingsFile.encoded(SettingsFile.exported(from: otherMac.defaults, domain: otherMac.domain))
+            .write(to: later.appendingPathComponent(SettingsFile.name), options: .atomic)
+        mac.defaults.set(true, forKey: "apps_atTop")
+        waitUntil { mac.defaults.string(forKey: "rules") == #"[{"regex":"northwind.com"}]"# }
+
+        try SettingsFile.encoded(["rules": "[]"]).write(to: later.appendingPathComponent(SettingsFile.name), options: .atomic)
+        waitUntil { mac.defaults.string(forKey: "rules") == "[]" }
+    }
+
     func testTheGeneralRowRendersWithAndWithoutAFolder() throws {
         let sync = makeSync(try makeMac())
         let output = ProcessInfo.processInfo.environment["LINKYARD_SCREENSHOTS"].map { URL(fileURLWithPath: $0, isDirectory: true) }
