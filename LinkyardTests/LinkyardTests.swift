@@ -874,6 +874,15 @@ final class SettingsBackupTests: XCTestCase {
         XCTAssertEqual(defaults.persistentDomain(forName: suite) as? [String: String], ["rules": "[]"])
     }
 
+    func testAnImportKeepsOnlyKnownPrivateWindowFlags() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let imported = ["com.google.Chrome": "--incognito", "org.mozilla.firefox": "-private-window", "com.brave.Browser": "--renderer-cmd-prefix=/tmp/x"]
+        GeneralTab.importSettings(["privateArgs": imported.rawValue], into: defaults)
+
+        let stored = try XCTUnwrap(defaults.string(forKey: "privateArgs").flatMap([String: String].init(rawValue:)))
+        XCTAssertEqual(stored, ["com.google.Chrome": "--incognito", "org.mozilla.firefox": "-private-window"])
+    }
+
     func testAResetKeepsTheUpdateChoice() throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defaults.set("[]", forKey: "rules")

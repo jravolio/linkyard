@@ -12,7 +12,7 @@ Linkyard is a modified version of [Browserino](https://github.com/AlexStrNik/Bro
 
 ### Fixed
 - A `linkyard://open` link only opens an http or https link, and it's unwrapped whatever its case and however many links arrive at once. A web page could send other text through it, and Linkyard put it on the browser's command line as a switch when opening it in a Chrome or Helium profile or in a private window.
-- Importing settings skips the keys an export leaves out, such as Sparkle's, so a settings file someone sends you can't turn off update checks.
+- Importing settings skips the keys an export leaves out, such as Sparkle's, and keeps a browser's private-window argument only when it's a known flag such as `--incognito`. A settings file someone sends you can't turn off update checks or make a browser run a program.
 
 ## 1.3.2 - 2026-10-31
 

@@ -18,7 +18,7 @@
 | `dia` | Dia | Apple Events built by hand (`AppleEvents`): make a tab in the profile found by name, which also switches to it (Dia refuses the command-line flag) |
 | `zenContainers` | Zen | `ext+container:name=…&url=…`, handled by the "Open external links in a container" add-on; Zen's `force-container-workspace` pref moves the tab to its workspace |
 
-Any other browser opens the link with `NSWorkspace`, optionally with its private-window argument. When links go on a browser's command line (`launchArguments`), a link without a scheme is left out, since the browser would read a `--switch` there as an option.
+Any other browser opens the link with `NSWorkspace`, optionally with its private-window argument (Settings import keeps that argument only when it's one of `GeneralTab.importablePrivateArgs`). When links go on a browser's command line (`launchArguments`), a link without a scheme is left out, since the browser would read a `--switch` there as an option.
 
 ## Profiles
 

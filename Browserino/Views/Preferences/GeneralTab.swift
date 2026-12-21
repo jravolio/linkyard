@@ -96,9 +96,16 @@ struct GeneralTab: View {
         }
     }
 
+    static let importablePrivateArgs: Set<String> = ["--incognito", "--private-window", "-private-window", "--private", "--inprivate"]
+
     static func importSettings(_ settings: [String: Any], into defaults: UserDefaults = .standard) {
         for (key, value) in settings where isBackedUpKey(key) {
-            defaults.set(value, forKey: key)
+            if key == "privateArgs" {
+                let privateArgs = (value as? String).flatMap([String: String].init(rawValue:)) ?? [:]
+                defaults.set(privateArgs.filter { importablePrivateArgs.contains($0.value) }.rawValue, forKey: key)
+            } else {
+                defaults.set(value, forKey: key)
+            }
         }
     }
 
