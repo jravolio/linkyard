@@ -2,7 +2,7 @@
 
 Linkyard is a modified version of [Browserino](https://github.com/AlexStrNik/Browserino) by Aleksandr Strizhnev, released under the same GPL-3.0 license. This file lists what Linkyard changed.
 
-## Unreleased
+## 1.4.0 - 2026-12-21
 
 ### Added
 - Profiles for Brave, Vivaldi, Edge, Chromium, Comet and Firefox, including Firefox’s newer profile groups. Linkyard also detects compatible Chromium browsers with a standard profile folder. Settings can list Safari profiles and Search spaces. Those browsers handle routing themselves.
