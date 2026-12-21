@@ -1008,6 +1008,7 @@ final class SettingsFolderSyncTests: XCTestCase {
         settings["rules"] = #"[{"regex":"northwind.com"}]"#
         try writeFile(settings)
         waitUntil { defaults.string(forKey: "rules") == #"[{"regex":"northwind.com"}]"# }
+        settle()
 
         let swappedIn = try FileManager.default.attributesOfItem(atPath: file.path)[.systemFileNumber] as? Int
         settings["rules"] = #"[{"regex":"acme.com"}]"#
@@ -1143,6 +1144,32 @@ final class SettingsFolderSyncTests: XCTestCase {
 
         try SettingsFile.encoded(["rules": "[]"]).write(to: later.appendingPathComponent(SettingsFile.name), options: .atomic)
         waitUntil { mac.defaults.string(forKey: "rules") == "[]" }
+    }
+
+    func testAFileThatIsNotJSONIsLeftAloneUntilTheSettingsChange() throws {
+        try Data("Northwind".utf8).write(to: file)
+        let mac = try makeMac(rules: "[]")
+        let sync = makeSync(mac)
+
+        sync.choose(folder)
+        settle()
+        XCTAssertEqual(mac.defaults.string(forKey: "rules"), "[]")
+        XCTAssertEqual(try String(contentsOf: file), "Northwind")
+
+        mac.defaults.set(#"[{"regex":"acme.com"}]"#, forKey: "rules")
+        waitUntil { sync.writeCount == 1 }
+        XCTAssertEqual(fileSettings()?["rules"] as? String, #"[{"regex":"acme.com"}]"#)
+    }
+
+    func testADeletedFileIsWrittenAgainOnTheNextChange() throws {
+        let (defaults, sync) = try syncWithEmptyFolder()
+
+        try FileManager.default.removeItem(at: file)
+        settle()
+        XCTAssertEqual(defaults.string(forKey: "rules"), "[]")
+        defaults.set(#"[{"regex":"acme.com"}]"#, forKey: "rules")
+        waitUntil { sync.writeCount == 2 }
+        XCTAssertEqual(fileSettings()?["rules"] as? String, #"[{"regex":"acme.com"}]"#)
     }
 
     func testTheGeneralRowRendersWithAndWithoutAFolder() throws {
