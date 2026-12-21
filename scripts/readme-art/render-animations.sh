@@ -1,6 +1,7 @@
 #!/bin/bash
 # Records the picker's effects into docs/assets/picker-animations.gif. Needs ffmpeg.
 # The picker opens in the middle of the main screen for about fifteen seconds while it records.
+# Without Dia installed, set DEMO_DIA_APP to the Dia.app inside Dia's disk image (never launched).
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"

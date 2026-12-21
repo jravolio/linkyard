@@ -29,7 +29,9 @@ func seedDemoSettings(out: String) {
     }
     let d = UserDefaults.standard
     let apps = URL(fileURLWithPath: "/Applications")
-    let browsers = ["Dia.app", "Zen.app", "Arc.app", "Google Chrome.app"].map { apps.appendingPathComponent($0, isDirectory: true) }
+    // Dia's own bundle gives the art its icon, and its bundle ID its profiles. Without Dia installed, set DEMO_DIA_APP to the Dia.app in its disk image.
+    let dia = URL(fileURLWithPath: ProcessInfo.processInfo.environment["DEMO_DIA_APP"] ?? "/Applications/Dia.app", isDirectory: true)
+    let browsers = [dia] + ["Zen.app", "Arc.app", "Google Chrome.app"].map { apps.appendingPathComponent($0, isDirectory: true) }
     d.set(browsers.rawValue, forKey: "browsers")
     d.set([URL]().rawValue, forKey: "hiddenBrowsers")
     d.set([profile("Personal", icon: "personal"), profile("Work", icon: "work"), profile("Northwind", icon: "northwind"), profile("Side Project", icon: "sideproject")].rawValue, forKey: "diaProfiles")
@@ -37,7 +39,6 @@ func seedDemoSettings(out: String) {
     d.set([profile("Personal", dir: "Default", space: "DEMO-PERSONAL", icon: "personal"), profile("Work", dir: "Profile 1", space: "DEMO-WORK", icon: "work")].rawValue, forKey: "arcProfiles")
     d.set([profile("Work", dir: "Profile 1", icon: "work"), profile("Side Project", dir: "Profile 2", icon: "sideproject")].rawValue, forKey: "chromeProfiles")
     d.set(["Personal", "Work", "Northwind", "Side Project"].rawValue, forKey: "pickerGroupOrder")
-    let dia = apps.appendingPathComponent("Dia.app", isDirectory: true)
     let zen = apps.appendingPathComponent("Zen.app", isDirectory: true)
     d.set([
         Rule(regex: ".*", app: dia, profileDirectory: "Work", sourceApp: apps.appendingPathComponent("Slack.app", isDirectory: true), sourceWindowTitleRegex: "Acme"),
@@ -45,4 +46,5 @@ func seedDemoSettings(out: String) {
         Rule(regex: ".*", app: dia, profileDirectory: "Personal", sourceApp: apps.appendingPathComponent("Telegram.app", isDirectory: true)),
         Rule(regex: "github\\.com/acme/.*", app: zen, profileDirectory: "Work"),
     ].rawValue, forKey: "rules")
+    d.set([Rewrite(pattern: #"^https://app\.slack\.com/client/(T\w+)/(C\w+).*"#, replacement: "slack://channel?team=$1&id=$2")].rawValue, forKey: "rewrites")
 }

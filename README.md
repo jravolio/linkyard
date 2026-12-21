@@ -55,7 +55,7 @@ Linkyard is a tiny link router for macOS. Make it your default browser, and ever
 <table>
   <tr>
     <td width="50%" align="center"><img src="docs/assets/screenshots/settings-profiles.png" alt="Settings, Profiles: Dia profiles and Zen containers with their logos"><br><sub>Profiles, each with its own logo</sub></td>
-    <td width="50%" align="center"><img src="docs/assets/screenshots/settings-rules.png" alt="Settings, Rules: links from Slack, Teams and Telegram sent to Dia, and GitHub links sent to Zen"><br><sub>Rules by link, source app or Slack workspace</sub></td>
+    <td width="50%" align="center"><img src="docs/assets/screenshots/settings-rules.png" alt="Settings, Rules: a rewrite that sends Slack web links to the Slack app, links from Slack, Teams and Telegram sent to Dia, and GitHub links sent to Zen"><br><sub>Rules by link, source app or Slack workspace</sub></td>
   </tr>
 </table>
 
