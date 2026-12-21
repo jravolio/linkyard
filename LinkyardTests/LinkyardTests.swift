@@ -266,7 +266,7 @@ final class SettingsSearchTests: XCTestCase {
             browsers: [],
             profiles: [(ChromiumProfileUtil.diaSource, [ChromeProfile(directoryName: "Work", displayName: "Work")])],
             rules: [Rule(regex: ".*", app: dia, profileDirectory: "Work", sourceApp: slack, sourceWindowTitleRegex: "Acme")],
-            rewrites: [Rewrite(pattern: #"^https://mobile\.example\.com/"#, replacement: "https://example.com/")],
+            rewrites: [toDesktopRewrite],
             apps: [App(host: "figma.com", schemeOverride: "", app: URL(fileURLWithPath: "/Applications/Figma.app"))]
         )
     }
@@ -876,8 +876,12 @@ final class BrowserinoImportTests: XCTestCase {
     }
 }
 
+private let slackRewrite = Rewrite(pattern: #"^https://app\.slack\.com/client/(T\w+)/(C\w+).*"#, replacement: "slack://channel?team=$1&id=$2")
+private let toDesktopRewrite = Rewrite(pattern: #"^https://mobile\.example\.com/"#, replacement: "https://example.com/")
+
 final class RewriteTests: XCTestCase {
-    private let slack = Rewrite(pattern: #"^https://app\.slack\.com/client/(T\w+)/(C\w+).*"#, replacement: "slack://channel?team=$1&id=$2")
+    private let slack = slackRewrite
+    private let toDesktop = toDesktopRewrite
 
     private func url(_ string: String) -> URL {
         URL(string: string)!
@@ -889,7 +893,6 @@ final class RewriteTests: XCTestCase {
     }
 
     func testRewritesRunInOrderEachOnTheLastOnesResult() {
-        let toDesktop = Rewrite(pattern: #"^https://mobile\.example\.com/"#, replacement: "https://example.com/")
         let toDocs = Rewrite(pattern: #"^https://example\.com/(\w+)$"#, replacement: "https://example.com/docs/$1")
         let link = url("https://mobile.example.com/setup")
 
@@ -923,7 +926,6 @@ final class RewriteTests: XCTestCase {
     }
 
     func testOnlyALinkRewrittenToAnotherSchemeGoesToItsApp() {
-        let toDesktop = Rewrite(pattern: #"^https://mobile\.example\.com/"#, replacement: "https://example.com/")
         let route = [slack, toDesktop].route([
             url("https://app.slack.com/client/T123/C456"),
             url("https://mobile.example.com/acme"),
@@ -954,8 +956,8 @@ final class RewriteRoutingTests: XCTestCase {
 
     private static var neverReleased: [AppDelegate] = []
     private let suite = "linkyard-tests-\(UUID().uuidString)"
-    private let slack = Rewrite(pattern: #"^https://app\.slack\.com/client/(T\w+)/(C\w+).*"#, replacement: "slack://channel?team=$1&id=$2")
-    private let toDesktop = Rewrite(pattern: #"^https://mobile\.example\.com/"#, replacement: "https://example.com/")
+    private let slack = slackRewrite
+    private let toDesktop = toDesktopRewrite
 
     override func tearDown() {
         UserDefaults().removePersistentDomain(forName: suite)

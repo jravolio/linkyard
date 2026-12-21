@@ -17,6 +17,10 @@ extension URL {
         let appHost = configuredHost.lowercased()
         return urlHost == appHost || urlHost.hasSuffix("." + appHost)
     }
+
+    var isWebLink: Bool {
+        ["http", "https"].contains(scheme?.lowercased())
+    }
 }
 
 extension URL {

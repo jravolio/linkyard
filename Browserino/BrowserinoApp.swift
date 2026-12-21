@@ -263,7 +263,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func openInDefaultApp(_ url: URL) {
-        NSWorkspace.shared.open(url)
+        NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration())
     }
 
     /// Opens the picker with a sample link, without rules, so Settings can preview the animation.

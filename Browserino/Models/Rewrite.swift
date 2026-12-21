@@ -6,17 +6,17 @@ struct Rewrite: Codable, Hashable {
 }
 
 extension Rewrite {
+    var regex: NSRegularExpression? {
+        try? NSRegularExpression(pattern: pattern, options: .caseInsensitive)
+    }
+
     func replacingMatches(in link: String) -> String? {
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else {
+        guard let regex else {
             return nil
         }
 
         let result = regex.stringByReplacingMatches(in: link, range: NSRange(link.startIndex..., in: link), withTemplate: replacement)
         return result == link ? nil : result
-    }
-
-    func rewritten(_ link: String) -> URL? {
-        replacingMatches(in: link).flatMap(URL.init(rewrittenLink:))
     }
 }
 
@@ -27,16 +27,12 @@ extension URL {
         }
         self = url
     }
-
-    var isWebLink: Bool {
-        ["http", "https"].contains(scheme?.lowercased())
-    }
 }
 
 extension Array where Element == Rewrite {
     func apply(to url: URL) -> URL {
         reduce(url) { url, rewrite in
-            rewrite.rewritten(url.absoluteString) ?? url
+            rewrite.replacingMatches(in: url.absoluteString).flatMap(URL.init(rewrittenLink:)) ?? url
         }
     }
 

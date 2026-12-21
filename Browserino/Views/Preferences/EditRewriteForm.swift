@@ -16,7 +16,7 @@ struct RewriteForm: View {
     }
 
     private var patternIsValid: Bool {
-        (try? NSRegularExpression(pattern: pattern, options: .caseInsensitive)) != nil
+        draft.regex != nil
     }
 
     var body: some View {
