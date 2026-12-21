@@ -11,6 +11,8 @@ Linkyard is a modified version of [Browserino](https://github.com/AlexStrNik/Bro
 - Releases run with macOS's hardened runtime, so another app can't start Linkyard with its own code injected (through `DYLD_INSERT_LIBRARIES`) to use Linkyard's Accessibility and Automation permissions.
 
 ### Fixed
+- Rescan finds browsers macOS never registered to open links, like one in `/Applications/Web Browsers` or `~/Applications`: it looks in each folder under Where to look for browsers, and one level of subfolders, for apps that open web links.
+- A browser installed twice, or one with a second app inside it (like ChatGPT Atlas), shows up once in Settings → Browsers, the rule form and the picker.
 - A rule whose browser or app was uninstalled no longer swallows links that match it: Linkyard skips the rule, so the next rule or the picker gets the link.
 - Saving a rule whose browser was uninstalled no longer drops the profile it opens in.
 - Links that arrive together are no longer lost (Browserino issue 45). Links sent while the picker is open join the ones it shows instead of replacing them, so choosing a browser opens all of them; the bar under the list says how many links it holds, and copying copies them all, one per line. When one event carries several links, each is checked against your rules on its own, instead of rules and `linkyard://open` links being skipped for all of them.
