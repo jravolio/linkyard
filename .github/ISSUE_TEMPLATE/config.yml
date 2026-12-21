@@ -3,6 +3,3 @@ contact_links:
   - name: Setup questions
     url: https://github.com/jravolio/linkyard#-faq
     about: The FAQ covers the "can't verify Linkyard" warning, moving from Browserino and rules that don't match. If it doesn't answer yours, file a bug report.
-  - name: Security vulnerability
-    url: https://github.com/jravolio/linkyard/security/advisories/new
-    about: Report it privately here rather than in a public issue.
