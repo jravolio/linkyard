@@ -228,6 +228,20 @@ final class UninstalledRuleAppTests: XCTestCase {
         XCTAssertFalse(Rule(regex: ".*", app: leftover).matches("https://example.com", sourceBundleID: nil, windowTitle: { nil }))
     }
 
+    func testARuleWhoseAppIsDeletedWhileLinkyardRunsNeverMatches() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("linkyard-deleted-\(UUID().uuidString)")
+        let app = folder.appendingPathComponent("Browser.app")
+        try FileManager.default.createDirectory(at: app.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try (["CFBundleIdentifier": "com.example.browser"] as NSDictionary).write(to: app.appendingPathComponent("Contents/Info.plist"))
+        let rule = Rule(regex: ".*", app: app)
+        XCTAssertTrue(rule.matches("https://example.com", sourceBundleID: nil, windowTitle: { nil }))
+
+        try FileManager.default.removeItem(at: app)
+
+        XCTAssertFalse(rule.matches("https://example.com", sourceBundleID: nil, windowTitle: { nil }))
+    }
+
     func testARuleForLinksFromAnAppThatIsGoneNeverMatches() {
         let rule = Rule(regex: ".*", app: browser, sourceApp: uninstalled)
 
