@@ -222,41 +222,6 @@ struct PromptView: View {
     }
 
     @ViewBuilder
-    private func linkLabel(host: String) -> some View {
-        if urls.count == 1 {
-            Text(host)
-        } else {
-            switch MoreLinksStyle.current {
-            case .plusCount:
-                HStack(spacing: 4) {
-                    Text(host)
-                    Text("+\(urls.count - 1)")
-                        .foregroundStyle(.secondary)
-                }
-            case .linkCount:
-                Text("\(urls.count) links")
-            case .countBadge:
-                HStack(spacing: 5) {
-                    Text(host)
-                    Text("\(urls.count)")
-                        .font(.system(size: 10, weight: .bold).monospacedDigit())
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1)
-                        .background(Capsule().fill(Color.primary.opacity(0.14)))
-                }
-            case .otherHosts:
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(host)
-                    Text("and \(urls.dropFirst().compactMap { $0.host() }.joined(separator: ", "))")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
     private func rowLogo(_ row: PickerRow) -> some View {
         if let iconPath = row.iconPath, let logo = ProfileImageCache.image(atPath: iconPath) {
             Image(nsImage: logo)
@@ -444,8 +409,14 @@ struct PromptView: View {
                             NSApplication.shared.keyWindow?.close()
                         }
                     }) {
-                        linkLabel(host: host)
-                            .font(.system(size: 12, weight: .semibold))
+                        HStack(spacing: 4) {
+                            Text(host)
+                            if urls.count > 1 {
+                                Text("+\(urls.count - 1)")
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .font(.system(size: 12, weight: .semibold))
                     }
                     .buttonStyle(.plain)
                     .keyboardShortcut(
@@ -454,7 +425,6 @@ struct PromptView: View {
                     )
                     .toolTip(links)
                     .accessibilityLabel(urls.count > 1 ? Text("\(urls.count) links, starting with \(host)") : Text(host))
-                    .layoutPriority(urls.count > 1 && MoreLinksStyle.current == .otherHosts ? -1 : 0)
                 }
 
                 Spacer()
@@ -474,19 +444,6 @@ struct PromptView: View {
             }
         }
         .edgesIgnoringSafeArea(.all)
-    }
-}
-
-private enum MoreLinksStyle: String {
-    case plusCount, linkCount, countBadge, otherHosts
-
-    static var current: MoreLinksStyle {
-        #if DEBUG
-        if let style = UserDefaults.standard.string(forKey: "debug_moreLinksStyle").flatMap(MoreLinksStyle.init) {
-            return style
-        }
-        #endif
-        return .plusCount
     }
 }
 
