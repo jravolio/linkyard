@@ -39,7 +39,7 @@ extension Rule {
             }
         }
 
-        guard FileManager.default.fileExists(atPath: app.path) else {
+        guard FileManager.default.fileExists(atPath: app.path), Bundle(url: app)?.bundleIdentifier != nil else {
             return false
         }
 

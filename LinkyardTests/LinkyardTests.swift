@@ -219,6 +219,15 @@ final class UninstalledRuleAppTests: XCTestCase {
         XCTAssertEqual(titleReads, 0)
     }
 
+    func testARuleWhoseAppLeftAnEmptyFolderBehindNeverMatches() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("linkyard-leftover-\(UUID().uuidString)")
+        let leftover = folder.appendingPathComponent("Leftover.app")
+        try FileManager.default.createDirectory(at: leftover.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        XCTAssertFalse(Rule(regex: ".*", app: leftover).matches("https://example.com", sourceBundleID: nil, windowTitle: { nil }))
+    }
+
     func testARuleForLinksFromAnAppThatIsGoneNeverMatches() {
         let rule = Rule(regex: ".*", app: browser, sourceApp: uninstalled)
 
