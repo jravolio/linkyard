@@ -199,6 +199,55 @@ final class RuleMatchingTests: XCTestCase {
     }
 }
 
+final class UninstalledRuleAppTests: XCTestCase {
+    private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("linkyard-rules-\(UUID().uuidString)")
+    private var installed: URL { folder.appendingPathComponent("Browser.app") }
+    private var uninstalled: URL { folder.appendingPathComponent("Not Installed.app") }
+
+    override func setUpWithError() throws {
+        try FileManager.default.createDirectory(at: installed, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() {
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    func testARuleWhoseAppIsGoneHandsTheLinkToTheNextRule() {
+        var titleReads = 0
+        let rules = [
+            Rule(regex: ".*", app: uninstalled, sourceWindowTitleRegex: "Acme"),
+            Rule(regex: ".*", app: installed),
+        ]
+
+        let rule = rules.firstMatch(for: "https://example.com", sourceBundleID: nil, windowTitle: {
+            titleReads += 1
+            return "Acme - Slack"
+        })
+
+        XCTAssertEqual(rule?.app, installed)
+        XCTAssertEqual(titleReads, 0)
+    }
+
+    func testALinkOpensThePickerWhenTheOnlyMatchingRulesAppIsGone() {
+        let rules = [Rule(regex: ".*", app: uninstalled)]
+
+        XCTAssertNil(rules.firstMatch(for: "https://example.com", sourceBundleID: nil, windowTitle: { nil }))
+    }
+
+    func testARuleForLinksFromAnAppThatIsGoneNeverMatches() {
+        let rule = Rule(regex: ".*", app: installed, sourceApp: uninstalled)
+
+        XCTAssertFalse(rule.matches("https://example.com", sourceBundleID: "com.apple.TextEdit", windowTitle: { nil }))
+        XCTAssertFalse(rule.matches("https://example.com", sourceBundleID: nil, windowTitle: { nil }))
+    }
+
+    func testTheRulesPaneNamesAnAppThatIsGone() {
+        let rule = Rule(regex: ".*", app: uninstalled, profileDirectory: "Profile 1", sourceApp: uninstalled)
+
+        XCTAssertEqual(rule.summary(profiles: [:]), "Opens in Not Installed · Profile 1, from Not Installed")
+    }
+}
+
 final class SourceRuleContextTests: XCTestCase {
     func testReadsTheWindowTitleOfAnySourceAppNotJustSlack() {
         let teams = SourceApplicationSnapshot(application: NSRunningApplication.current)

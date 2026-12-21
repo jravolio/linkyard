@@ -39,6 +39,10 @@ extension Rule {
             }
         }
 
+        guard FileManager.default.fileExists(atPath: app.path) else {
+            return false
+        }
+
         if let titlePattern = windowTitlePattern {
             guard let title = windowTitle(),
                   let titleRegex = try? Regex(titlePattern).ignoresCase(),
@@ -49,5 +53,11 @@ extension Rule {
         }
 
         return true
+    }
+}
+
+extension Array where Element == Rule {
+    func firstMatch(for urlString: String, sourceBundleID: String?, windowTitle: () -> String?) -> Rule? {
+        first { $0.matches(urlString, sourceBundleID: sourceBundleID, windowTitle: windowTitle) }
     }
 }

@@ -233,16 +233,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if processedUrls.count == 1 && !shouldBypassRules {
             let urlString = processedUrls.first!.absoluteString
 
-            for rule in rules {
-                if rule.matches(urlString, sourceBundleID: sourceContext.application?.bundleIdentifier, windowTitle: { sourceContext.windowTitle }) {
-                    BrowserUtil.openURL(
-                        processedUrls,
-                        app: rule.app,
-                        isIncognito: false,
-                        profileDirectory: rule.profileDirectory
-                    )
-                    return
-                }
+            if let rule = rules.firstMatch(for: urlString, sourceBundleID: sourceContext.application?.bundleIdentifier, windowTitle: { sourceContext.windowTitle }) {
+                BrowserUtil.openURL(
+                    processedUrls,
+                    app: rule.app,
+                    isIncognito: false,
+                    profileDirectory: rule.profileDirectory
+                )
+                return
             }
         }
         
