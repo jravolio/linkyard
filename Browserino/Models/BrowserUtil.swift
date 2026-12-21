@@ -11,18 +11,28 @@ import SwiftUI
 class BrowserUtil {
     @AppStorage("directories") private static var directories: [Directory] = []
     @AppStorage("privateArgs") private static var privateArgs: [String: String] = [:]
+    @AppStorage("browsers") private static var storedBrowsers: [URL] = []
     @AppStorage("hiddenBrowsers") private static var hiddenBrowsers: [URL] = []
 
-    static func loadBrowsers(
-        oldBrowsers: [URL]
-    ) -> [URL] {
+    static func rescanBrowsers() {
         if directories.isEmpty {
             let defaultDirectory = Directory(directoryPath: "/Applications")
             directories.append(defaultDirectory)
         }
         
         let validDirectories = directories.map { $0.directoryPath }
+        let stored = storedBrowsers
+        let hidden = hiddenBrowsers
 
+        DispatchQueue.global(qos: .userInitiated).async {
+            let browsers = loadBrowsers(in: validDirectories, keeping: firstCopyOfEachBrowser(stored, hidden: hidden) + stored)
+            DispatchQueue.main.async {
+                storedBrowsers = ordered(browsers, like: storedBrowsers)
+            }
+        }
+    }
+
+    static func loadBrowsers(in validDirectories: [String], keeping stored: [URL] = []) -> [URL] {
         guard let url = URL(string: "https:") else {
             return []
         }
@@ -32,16 +42,21 @@ class BrowserUtil {
         var filteredUrlsForApplications = urlsForApplications.filter { urlsForApplication in
             validDirectories.contains { urlsForApplication.path.hasPrefix($0) }
         }
+        filteredUrlsForApplications += validDirectories.flatMap { browsers(in: URL(fileURLWithPath: $0, isDirectory: true)) }
         
         if let safari = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Safari") {
             filteredUrlsForApplications.append(safari)
         }
 
-        filteredUrlsForApplications = preferredCopyOfEachBrowser(
+        return preferredCopyOfEachBrowser(
             filteredUrlsForApplications,
-            keeping: firstCopyOfEachBrowser(oldBrowsers, hidden: hiddenBrowsers) + oldBrowsers,
+            keeping: stored,
             preferredPath: NSWorkspace.shared.urlForApplication(withBundleIdentifier:)
         )
+    }
+
+    private static func ordered(_ browsers: [URL], like oldBrowsers: [URL]) -> [URL] {
+        var filteredUrlsForApplications = browsers
         
         var oldPositions: [URL: Int] = [:]
         for (index, browser) in oldBrowsers.enumerated() {
@@ -87,6 +102,34 @@ class BrowserUtil {
         let chosen = Set(copiesByID.values.map { copies in copies.first { !hidden.contains($0) } ?? copies[0] })
         var seen = Set<URL>()
         return installed.filter { chosen.contains($0) && seen.insert($0).inserted }
+    }
+
+    static func browsers(in folder: URL) -> [URL] {
+        let fileManager = FileManager.default
+        let items = (try? fileManager.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles)) ?? []
+
+        let apps = items.flatMap { item -> [URL] in
+            if item.pathExtension == "app" {
+                return [item]
+            }
+            guard (try? item.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else {
+                return []
+            }
+            let subfolderItems = (try? fileManager.contentsOfDirectory(at: item, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
+            return subfolderItems.filter { $0.pathExtension == "app" }
+        }
+
+        return apps.filter(opensWebLinks).map { URL(fileURLWithPath: $0.path, isDirectory: true) }
+    }
+
+    private static func opensWebLinks(_ app: URL) -> Bool {
+        let info = try? NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist"), error: ())
+        let urlTypes = info?["CFBundleURLTypes"] as? [[String: Any]] ?? []
+
+        return urlTypes.contains { urlType in
+            let schemes = urlType["CFBundleURLSchemes"] as? [String] ?? []
+            return urlType["LSHandlerRank"] as? String != "None" && schemes.contains { ["http", "https"].contains($0.lowercased()) }
+        }
     }
 
     private static func isInsideAnotherApp(_ app: URL) -> Bool {

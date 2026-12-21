@@ -72,7 +72,7 @@ struct BrowsersTab: View {
                         .settingsItem("browsers.list")
                     Spacer()
                     Button("Rescan") {
-                        browsers = BrowserUtil.loadBrowsers(oldBrowsers: browsers)
+                        BrowserUtil.rescanBrowsers()
                     }
                     .settingsItem("browsers.rescan")
                 }
@@ -102,7 +102,7 @@ struct BrowsersTab: View {
         }
         .onAppear {
             if browsers.isEmpty {
-                browsers = BrowserUtil.loadBrowsers(oldBrowsers: browsers)
+                BrowserUtil.rescanBrowsers()
             }
         }
     }
