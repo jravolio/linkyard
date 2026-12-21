@@ -7,7 +7,7 @@ import AppKit
 
 enum PickerAnimation: String, CaseIterable, Identifiable {
     case none, fade, rise, zoom, glow
-    case restore, ink, thaw, crystallize, ripple, hologram, materialize
+    case restore, ink, thaw, crystallize, ripple, hologram, materialize, prism
 
     static let effects = allCases.filter { $0.effect != nil }
 
@@ -27,6 +27,7 @@ enum PickerAnimation: String, CaseIterable, Identifiable {
         case .ripple: "Ripple"
         case .hologram: "Hologram"
         case .materialize: "Materialize"
+        case .prism: "Prism"
         }
     }
 
@@ -45,6 +46,7 @@ enum PickerAnimation: String, CaseIterable, Identifiable {
         case .ripple: (4, 0.5)
         case .hologram: (5, 0.5)
         case .materialize: (6, 0.45)
+        case .prism: (7, 0.9)
         case .none, .fade, .rise, .zoom, .glow: nil
         }
     }
@@ -63,6 +65,7 @@ enum PickerAnimation: String, CaseIterable, Identifiable {
         case .ripple: "A single glassy wave rolls out from the middle."
         case .hologram: "A scan line draws it from the top with a quick flicker."
         case .materialize: "Resolves from big pixels to sharp."
+        case .prism: "A rainbow ring spreads from the pointer and bends the picker like glass as it passes, like OpenBot's update button."
         }
     }
 }

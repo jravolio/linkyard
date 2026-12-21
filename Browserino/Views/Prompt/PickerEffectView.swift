@@ -16,6 +16,7 @@ struct EffectUniforms {
     var scale: Float
     var dark: Float
     var mode: Int32
+    var origin: SIMD2<Float>
 }
 
 final class PickerEffectRenderer {
@@ -106,9 +107,9 @@ final class PickerEffectView: NSView {
     private var completion: (() -> Void)?
 
     /// The snapshot draws images slightly differently from the live picker, so the effect fades out over it at the end.
-    private static let handoff: TimeInterval = 0.12
+    static let handoff: TimeInterval = 0.12
 
-    init?(effect animation: PickerAnimation, content: NSView) {
+    init?(effect animation: PickerAnimation, content: NSView, from pointer: NSPoint?) {
         guard let (mode, duration) = animation.effect,
               let renderer = PickerEffectRenderer.shared,
               let image = Self.snapshot(of: content),
@@ -127,7 +128,8 @@ final class PickerEffectView: NSView {
             radius: Float(BrowserinoWindow.cornerRadius * scale),
             scale: Float(scale),
             dark: content.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? 1 : 0,
-            mode: mode
+            mode: mode,
+            origin: Self.origin(of: pointer, in: content, scale: scale)
         )
         super.init(frame: content.frame)
         autoresizingMask = [.width, .height]
@@ -157,6 +159,16 @@ final class PickerEffectView: NSView {
             layer.contentsScale = scale
             layer.drawableSize = CGSize(width: snapshot.width, height: snapshot.height)
         }
+    }
+
+    static func origin(of pointer: NSPoint?, in content: NSView, scale: CGFloat) -> SIMD2<Float> {
+        let point = pointer.flatMap { content.window?.convertPoint(fromScreen: $0) }.map { content.convert($0, from: nil) }
+            ?? NSPoint(x: content.bounds.midX, y: content.bounds.midY)
+        let fromTop = content.isFlipped ? point.y : content.bounds.height - point.y
+        return SIMD2(
+            Float(min(max(point.x, 0), content.bounds.width) * scale),
+            Float(min(max(fromTop, 0), content.bounds.height) * scale)
+        )
     }
 
     @available(*, unavailable)
