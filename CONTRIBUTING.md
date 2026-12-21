@@ -17,7 +17,6 @@ Report a security problem [privately](https://github.com/jravolio/linkyard/secur
 
 - **One change per PR.** Everything the change needs goes in: code, tests and docs. A cleanup, a refactor or a second fix goes in its own PR.
 - **No stacked PRs.** Wait for the PR yours depends on to be merged, then branch from `main`.
-- **At most two open PRs at a time.** Drafts don't count.
 - **Follow [AGENTS.md](AGENTS.md).** It has the build and test commands, branch and commit names, and the rules every change is checked against, such as keeping the link path fast and adding new files to the Xcode project. It's written for coding agents and works the same for people.
 - **Add a changelog line.** A user-facing change goes under `## Unreleased` in [CHANGELOG.md](CHANGELOG.md).
 - **Show that it works.** The PR template asks what you checked, on which macOS version, and what you saw. UI changes need before and after screenshots, and browser changes name the browser and version you tested with.
