@@ -110,7 +110,9 @@ struct PromptView: View {
     }
 
     private func pickerRows(from items: [PickerBrowserItem]) -> [PickerRow] {
-        let identityRows = PickerLayout.identityRows(from: items, order: pickerGroupOrder)
+        let identityRows = PickerLayout.identityRows(
+            from: items, order: pickerGroupOrder, savedProfiles: browserProfiles.byBundleID, groups: pickerGroups
+        )
         let appRows = appsForUrls.map { index, app in
             PickerRow(
                 id: "app::\(index)",
@@ -550,7 +552,10 @@ enum PickerLayout {
         return browserOrder.filter { present.contains($0) }
     }
 
-    static func identityRows(from items: [PickerBrowserItem], order: [String]) -> [PickerRow] {
+    static func identityRows(
+        from items: [PickerBrowserItem], order: [String],
+        savedProfiles: @autoclosure () -> [String: [ChromeProfile]] = [:], groups: [String: String] = [:]
+    ) -> [PickerRow] {
         var rows: [PickerRow] = []
         var rowIndexByGroup: [String: Int] = [:]
 
@@ -575,6 +580,21 @@ enum PickerLayout {
                 iconAppURL: item.appURL,
                 cells: [column: item]
             ))
+        }
+
+        // A hidden browser can still own the identity’s logo. Visible profiles always take priority.
+        guard rowIndexByGroup.values.contains(where: { rows[$0].iconPath == nil }) else { return rows }
+        let saved = savedProfiles()
+        for bundleID in saved.keys.sorted() {
+            for profile in saved[bundleID] ?? [] {
+                guard let path = profile.iconPath else { continue }
+                let id = ChromiumProfileUtil.profileID(bundleID, profile.selectionID)
+                guard let key = groupKey(groups[id] ?? profile.displayName), !key.isEmpty,
+                      let index = rowIndexByGroup[key], rows[index].iconPath == nil,
+                      rows[index].cells[bundleID] == nil,
+                      ProfileImageCache.image(atPath: path) != nil else { continue }
+                rows[index].iconPath = path
+            }
         }
 
         return rows

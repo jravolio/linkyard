@@ -496,6 +496,27 @@ final class PickerLayoutTests: XCTestCase {
         XCTAssertEqual(rows[1].cells.values.map(\.id), ["zen-work-2"])
     }
 
+    func testAnIdentityKeepsItsLogoAfterSwitchingBrowsers() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        try XCTUnwrap(NSImage(systemSymbolName: "house", accessibilityDescription: nil)?.tiffRepresentation).write(to: file)
+        let old = ChromeProfile(directoryName: "Default", displayName: "Side Project", iconPath: file.path)
+        let saved = [ChromiumProfileUtil.heliumBundleID: [old]]
+        let current = item("ardia-work", app: "Ardia", group: "sideproject")
+        let rows = PickerLayout.identityRows(from: [current], order: [], savedProfiles: saved)
+        XCTAssertEqual(rows.map(\.iconPath), [file.path])
+        XCTAssertEqual(rows.first?.cells.values.map(\.id), ["ardia-work"])
+
+        let groups = [ChromiumProfileUtil.profileID(ChromiumProfileUtil.heliumBundleID, old.selectionID): "Work"]
+        let work = item("ardia-other", app: "Ardia", group: "Work")
+        let grouped = PickerLayout.identityRows(from: [current, work], order: [], savedProfiles: saved, groups: groups)
+        XCTAssertEqual(grouped.map(\.iconPath), [nil, file.path])
+
+        let visible = item("chrome-work", app: "Chrome", group: "Side Project", icon: "/logos/own.png")
+        let both = PickerLayout.identityRows(from: [current, visible], order: [], savedProfiles: saved)
+        XCTAssertEqual(both.first?.iconPath, visible.iconPath)
+    }
+
     func testNoProfilesMeansNoRowsAndNoSelection() {
         let empty = PickerRow(id: "app::0", title: "Zoom", iconPath: nil, iconAppURL: URL(fileURLWithPath: "/Nonexistent/zoom.us.app"))
 
