@@ -13,6 +13,7 @@ enum SettingsItemID {
         "profile.\(ChromiumProfileUtil.profileID(source.bundleID, profile.selectionID))"
     }
     static func rule(_ index: Int) -> String { "rule.\(index)" }
+    static func rewrite(_ index: Int) -> String { "rewrite.\(index)" }
     static func app(_ index: Int) -> String { "app.\(index)" }
     static func automation(_ source: ChromiumProfileSource) -> String { "permissions.automation.\(source.bundleID)" }
 }
@@ -31,6 +32,12 @@ enum SettingsSearch {
         SettingsSearchItem(id: "general.launchAtLogin", pane: .general, title: "Open at login", keywords: ["launch", "startup", "start"]),
         SettingsSearchItem(id: "general.menuBar", pane: .general, title: "Show in menu bar", keywords: ["icon", "status bar"]),
         SettingsSearchItem(id: "general.updates", pane: .general, title: "Check for updates", keywords: ["update", "upgrade", "new version", "sparkle", "release"]),
+        SettingsSearchItem(
+            id: "general.trackingParameters",
+            pane: .general,
+            title: "Remove tracking parameters",
+            keywords: ["utm", "fbclid", "gclid", "privacy", "query", "clean", "strip"]
+        ),
         SettingsSearchItem(id: "general.backup", pane: .general, title: "Export or import settings", keywords: ["backup", "restore", "file", "json"]),
         SettingsSearchItem(id: "general.reset", pane: .general, title: "Reset all settings", keywords: ["clear", "erase", "delete"]),
         SettingsSearchItem(id: "picker.position", pane: .picker, title: "Where the picker opens", keywords: ["position", "pointer", "cursor", "center", "screen"]),
@@ -48,6 +55,7 @@ enum SettingsSearch {
         SettingsSearchItem(id: "browsers.rescan", pane: .browsers, title: "Rescan browsers", keywords: ["refresh", "find", "installed"]),
         SettingsSearchItem(id: "browsers.private", pane: .browsers, title: "Private window flags", keywords: ["incognito", "argument"]),
         SettingsSearchItem(id: "browsers.locations", pane: .browsers, title: "Where to look for browsers", keywords: ["folder", "directory", "applications", "locations"]),
+        SettingsSearchItem(id: "rewrites.add", pane: .rules, title: "Add a rewrite", keywords: ["rewrite", "replace", "change link", "deep link", "scheme", "slack", "pattern", "regex"]),
         SettingsSearchItem(id: "rules.add", pane: .rules, title: "Add a rule", keywords: ["route", "automatic", "pattern", "regex", "source app", "window title"]),
         SettingsSearchItem(id: "apps.add", pane: .apps, title: "Add an app", keywords: ["open in app", "website", "domain", "scheme"]),
         SettingsSearchItem(id: "permissions.accessibility", pane: .permissions, title: "Accessibility", keywords: ["permission", "privacy", "allow", "window title", "slack"]),
@@ -58,6 +66,7 @@ enum SettingsSearch {
         browsers: [URL],
         profiles: [(source: ChromiumProfileSource, profiles: [ChromeProfile])],
         rules: [Rule],
+        rewrites: [Rewrite],
         apps: [App]
     ) -> [SettingsSearchItem] {
         var items = settings
@@ -101,6 +110,16 @@ enum SettingsSearch {
                 title: rule.title,
                 detail: rule.summary(profiles: profilesByBundleID),
                 keywords: [rule.regex, rule.sourceWindowTitleRegex ?? ""]
+            ))
+        }
+
+        for (index, rewrite) in rewrites.enumerated() {
+            items.append(SettingsSearchItem(
+                id: SettingsItemID.rewrite(index),
+                pane: .rules,
+                title: rewrite.pattern,
+                detail: rewrite.replacement.isEmpty ? "Removes the match" : "Becomes \(rewrite.replacement)",
+                keywords: ["rewrite"]
             ))
         }
 

@@ -5,8 +5,14 @@ Linkyard is a modified version of [Browserino](https://github.com/AlexStrNik/Bro
 ## Unreleased
 
 ### Added
+- Settings → General can remove tracking parameters from links: `utm_source` and every other `utm_` tag, plus click IDs such as `fbclid`, `gclid` and `msclkid`, come out before your rules and the picker see the link. It's off by default.
 - A Prism picker effect, after the animation OpenBot plays when you restart it to update: a rainbow ring spreads from the pointer, reveals the picker behind it and bends it like glass as it passes.
 - **Recent Links** in the menu bar: the last five links Linkyard received, newest first, whether a rule opened them or the picker showed them. Choosing one opens the picker for it again without checking rules, for when the picker was missed or closed too soon, as with sign-in links that apps and command-line tools open. The list is kept in memory only and is gone when Linkyard quits.
+- Rewrites in Settings → Rules change a link before your rules see it: a regular expression and a replacement that can use what it matched (`$1`, `$2`), with a field to try a link before you save. A link rewritten to another scheme opens in the app for it, so a Slack web link can open in the Slack app (see the FAQ in the README); when no app opens that scheme, the link goes on as it was. Holding ⌘ while clicking a link skips rewrites as well as rules.
+
+### Fixed
+- Links that arrive together are no longer lost (Browserino issue 45). Links sent while the picker is open join the ones it shows instead of replacing them, so choosing a browser opens all of them; the bar under the list says how many links it holds, and copying copies them all, one per line. When one event carries several links, each is checked against your rules on its own, instead of rules and `linkyard://open` links being skipped for all of them.
+- An app shows once in the picker, and only when every link it holds is for that app, instead of once per link.
 
 ## 1.3.2 - 2026-10-31
 

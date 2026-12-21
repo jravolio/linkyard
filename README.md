@@ -37,8 +37,9 @@ Linkyard is a tiny link router for macOS. Make it your default browser, and ever
 - 🚦 **Rules**: match a link by URL pattern, by the app it was clicked in, or by that app's window title (handy for telling Slack workspaces apart), and send it to a browser and profile without asking.
 - 📱 **Apps**: open links for certain sites straight in their Mac app.
 - 🕘 **Recent Links**: missed the picker or closed it too soon, say on a sign-in link a CLI opened? The menu bar keeps the last five links, in memory only, and opens the picker for any of them again.
-- ⌨️ **Keyboard first**: ↑↓ picks the identity, ←→ the browser, ↵ opens, ⇧↵ opens a private window, ⌥⌘C copies the link, Esc closes. Hold ⌘ while clicking a link to skip your rules.
+- ⌨️ **Keyboard first**: ↑↓ picks the identity, ←→ the browser, ↵ opens, ⇧↵ opens a private window, ⌥⌘C copies the link, Esc closes. Hold ⌘ while clicking a link to skip your rewrites and rules.
 - 🎯 **Opens where you look**: at the cursor or in the center of the screen, instantly or with an animation you can preview: Fade, Rise, Zoom, a Dia-style Glow, or one of eight effects, from a burn in reverse to a hologram scan or OpenBot's rainbow ring.
+- 🧹 **Clean links**: optionally remove tracking tags such as `utm_source` and `fbclid` from every link before your rules, the picker and the browser see it.
 - 🔎 **Searchable Settings**: find any setting, browser, profile, rule or app from the sidebar search.
 - 🔄 **Updates itself**: Linkyard checks GitHub for a new release once a day and shows what changed; install it then, later, or let Linkyard install updates on its own. From 1.3.0 on, permissions you allowed stay allowed. **Check for Updates…** is in the menu bar.
 - 🔁 **Coming from Browserino?** Linkyard imports your Browserino settings the first time it starts.
@@ -128,9 +129,20 @@ No. The first time Linkyard starts, it copies your Browserino browsers, profiles
 Window-title rules need Accessibility access. Linkyard keeps it across updates from 1.3.0 on, but macOS turns it off for a build of its own, such as one you build yourself or any version before 1.3.0. Open Settings → Permissions: if Accessibility isn't allowed, click Allow… and switch Linkyard on in System Settings.
 </details>
 
+<details>
+<summary><b>Can Slack links open in the Slack app?</b></summary>
+
+Yes, with a rewrite. A Slack web link like `https://app.slack.com/client/T123/C456` opens in a browser, but Slack's [deep links](https://docs.slack.dev/interactivity/deep-linking) open the app. In Settings → Rules, add a rewrite:
+
+- Pattern: `^https://app\.slack\.com/client/(T\w+)/(C\w+).*`
+- Replacement: `slack://channel?team=$1&id=$2`
+
+Rewrites run before your rules, and a link rewritten to another scheme, like `slack://`, opens in the app for that scheme. The same works for any app with links of its own.
+</details>
+
 ## 🤝 Contributing
 
-Issues and pull requests are welcome. If your change touches a browser integration, say which browser and version you tested with.
+Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says what a bug report or a PR needs.
 
 ## 🤖 AI disclosure
 
