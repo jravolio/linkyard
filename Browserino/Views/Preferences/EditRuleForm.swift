@@ -183,7 +183,7 @@ struct RuleForm: View {
                 app: url,
                 profileDirectory: Self.profileDirectoryToSave(
                     normalizedProfileDirectory(profileDirectory, bundleID: bundleID ?? ""),
-                    bundleID: bundleID,
+                    app: url,
                     appHasProfiles: !selectedAppProfiles.isEmpty
                 ),
                 sourceApp: sourceApp,
@@ -194,8 +194,8 @@ struct RuleForm: View {
         )
     }
 
-    static func profileDirectoryToSave(_ profileDirectory: String?, bundleID: String?, appHasProfiles: Bool) -> String? {
-        guard bundleID != nil else {
+    static func profileDirectoryToSave(_ profileDirectory: String?, app: URL, appHasProfiles: Bool) -> String? {
+        guard app.isInstalledApp else {
             return profileDirectory
         }
 
