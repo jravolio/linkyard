@@ -90,7 +90,7 @@ struct RewriteForm: View {
                         .font(.body.monospaced())
                         .textSelection(.enabled)
                     if !url.isWebLink, let scheme = url.scheme {
-                        Text("Opens in the app for \(scheme): links, without your rules.")
+                        Text("Opens in the app for \(scheme) links, without your rules.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
