@@ -254,11 +254,116 @@ final class RuleMatchingTests: XCTestCase {
     }
 }
 
+final class UninstalledRuleAppTests: XCTestCase {
+    private let browser = URL(fileURLWithPath: "/Applications/Safari.app")
+    private let uninstalled = URL(fileURLWithPath: "/Applications/Not Installed.app")
+    private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("linkyard-rules-\(UUID().uuidString)")
+
+    override func tearDown() {
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    private func app(_ name: String, bundleID: String? = "com.example.browser") throws -> URL {
+        let app = folder.appendingPathComponent("\(name).app")
+        let executable = app.appendingPathComponent("Contents/MacOS/\(name)")
+        try FileManager.default.createDirectory(at: executable.deletingLastPathComponent(), withIntermediateDirectories: true)
+        var info = ["CFBundleExecutable": name]
+        info["CFBundleIdentifier"] = bundleID
+        try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+            .write(to: app.appendingPathComponent("Contents/Info.plist"))
+        FileManager.default.createFile(atPath: executable.path, contents: Data())
+        return app
+    }
+
+    private func ruleOpening(_ app: URL) -> Rule {
+        Rule(regex: ".*", app: app)
+    }
+
+    private func matchesAnyLink(_ rule: Rule) -> Bool {
+        rule.matches("https://example.com", sourceBundleID: nil, windowTitle: { nil })
+    }
+
+    func testARuleWhoseAppIsGoneHandsTheLinkToTheNextRuleWithoutReadingTheWindowTitle() {
+        var titleReads = 0
+        let readTitle = { () -> String? in
+            titleReads += 1
+            return "Acme - Slack"
+        }
+        let rules = [
+            Rule(regex: ".*", app: uninstalled, sourceWindowTitleRegex: "Acme"),
+            Rule(regex: ".*", app: browser),
+        ]
+
+        XCTAssertFalse(rules[0].matches("https://example.com", sourceBundleID: nil, windowTitle: readTitle))
+        XCTAssertEqual(rules.first { $0.matches("https://example.com", sourceBundleID: nil, windowTitle: readTitle) }, rules[1])
+        XCTAssertEqual(titleReads, 0)
+    }
+
+    func testARuleWhoseAppLeftAnEmptyFolderBehindNeverMatches() throws {
+        let leftover = folder.appendingPathComponent("Leftover.app")
+        try FileManager.default.createDirectory(at: leftover.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+
+        XCTAssertFalse(matchesAnyLink(ruleOpening(leftover)))
+    }
+
+    func testARuleWhoseAppIsDeletedWhileLinkyardRunsNeverMatches() throws {
+        let rule = ruleOpening(try app("Browser"))
+        XCTAssertTrue(matchesAnyLink(rule))
+
+        try FileManager.default.removeItem(at: rule.app)
+
+        XCTAssertFalse(matchesAnyLink(rule))
+    }
+
+    func testARuleWhoseAppContentsAreDeletedWhileLinkyardRunsNeverMatches() throws {
+        let rule = ruleOpening(try app("Browser"))
+        XCTAssertTrue(matchesAnyLink(rule))
+
+        try FileManager.default.removeItem(at: rule.app.appendingPathComponent("Contents"))
+
+        XCTAssertFalse(matchesAnyLink(rule))
+    }
+
+    func testARuleForAnAppWithoutABundleIdentifierStillMatches() throws {
+        XCTAssertTrue(matchesAnyLink(ruleOpening(try app("Launcher", bundleID: nil))))
+    }
+
+    func testARuleForLinksFromAnAppThatIsGoneNeverMatches() {
+        let rule = Rule(regex: ".*", app: browser, sourceApp: uninstalled)
+
+        XCTAssertFalse(rule.matches("https://example.com", sourceBundleID: "com.apple.TextEdit", windowTitle: { nil }))
+        XCTAssertFalse(rule.matches("https://example.com", sourceBundleID: nil, windowTitle: { nil }))
+    }
+
+    func testTheRulesPaneNamesAnAppThatIsGone() {
+        let rule = Rule(regex: ".*", app: uninstalled, profileDirectory: "Profile 1", sourceApp: uninstalled)
+
+        XCTAssertEqual(rule.summary(profiles: [:]), "Opens in Not Installed · Profile 1, from Not Installed")
+    }
+
+    func testSavingARuleWhoseBrowserIsGoneKeepsItsProfile() {
+        XCTAssertEqual(RuleForm.profileDirectoryToSave("Work", app: uninstalled, appHasProfiles: false), "Work")
+    }
+
+    func testSavingARuleWhoseBrowserIsDeletedWhileLinkyardRunsKeepsItsProfile() throws {
+        let deleted = try app("Browser")
+        XCTAssertNotNil(Bundle(url: deleted))
+        try FileManager.default.removeItem(at: deleted)
+
+        XCTAssertEqual(RuleForm.profileDirectoryToSave("Work", app: deleted, appHasProfiles: false), "Work")
+    }
+
+    func testSavingARuleForAnInstalledBrowserKeepsTheProfileOnlyWhenItHasProfiles() {
+        XCTAssertEqual(RuleForm.profileDirectoryToSave("Work", app: browser, appHasProfiles: true), "Work")
+        XCTAssertNil(RuleForm.profileDirectoryToSave("Work", app: browser, appHasProfiles: false))
+    }
+}
+
 final class LinkRoutingTests: XCTestCase {
-    private let zen = URL(fileURLWithPath: "/Applications/Zen.app")
+    private let browser = URL(fileURLWithPath: "/Applications/Safari.app")
     private let first = URL(string: "https://example.com/a")!
     private let second = URL(string: "https://example.org/b")!
-    private var acmeRule: Rule { Rule(regex: "example\\.org/", app: zen, profileDirectory: "Work") }
+    private var acmeRule: Rule { Rule(regex: "example\\.org/", app: browser, profileDirectory: "Work") }
 
     private func wrapped(_ url: URL) -> URL {
         URL(string: "linkyard://open?url=\(Data(url.absoluteString.utf8).base64EncodedString())")!
@@ -329,7 +434,7 @@ final class LinkRoutingTests: XCTestCase {
             titleReads += 1
             return "Acme - Slack"
         })
-        let titleRule = Rule(regex: ".*", app: zen, sourceWindowTitleRegex: "Northwind")
+        let titleRule = Rule(regex: ".*", app: browser, sourceWindowTitleRegex: "Northwind")
 
         _ = LinkRouting.route([first, second], rules: [titleRule], sourceBundleID: nil, windowTitle: { source.windowTitle }, bypassRules: false)
 
