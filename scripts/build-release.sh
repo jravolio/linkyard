@@ -21,9 +21,10 @@ xcodebuild -project Browserino.xcodeproj -scheme Browserino -configuration Relea
 # Sparkle's XPC services are only for sandboxed apps. Nested code is signed inside out instead of with the deprecated --deep.
 sparkle="$app/Contents/Frameworks/Sparkle.framework"
 rm -rf "$sparkle/XPCServices" "$sparkle/Versions/B/XPCServices"
-for code in "$sparkle/Versions/B/Autoupdate" "$sparkle/Versions/B/Updater.app" "$sparkle" "$app"; do
-  codesign --force --timestamp=none --sign "$identity" "$code"
+for code in "$sparkle/Versions/B/Autoupdate" "$sparkle/Versions/B/Updater.app" "$sparkle"; do
+  codesign --force --timestamp=none --options runtime --sign "$identity" "$code"
 done
+codesign --force --timestamp=none --options runtime --entitlements Browserino/Browserino.entitlements --sign "$identity" "$app"
 
 version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")
 zip="dist/Linkyard-$version.zip"

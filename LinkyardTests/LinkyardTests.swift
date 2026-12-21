@@ -1,4 +1,5 @@
 import Metal
+import SwiftUI
 import XCTest
 @testable import Linkyard
 
@@ -84,8 +85,207 @@ final class BrowserLinkTests: XCTestCase {
         XCTAssertEqual(ChromiumProfileUtil.source(for: ChromiumProfileUtil.heliumBundleID)?.kind, .chromium)
     }
 
+    func testALinkWithoutASchemeNeverReachesTheBrowsersCommandLine() {
+        let urls = [URL(string: "--renderer-cmd-prefix=/tmp/x")!, URL(string: "https://example.com")!]
+        XCTAssertEqual(BrowserUtil.launchArguments(["--profile-directory=Default"], urls: urls), ["--profile-directory=Default", "https://example.com"])
+    }
+
     func testAppleScriptStringsEscapeQuotesAndBackslashes() {
         XCTAssertEqual(BrowserUtil.escapeAppleScriptString(#"say "hi" \ bye"#), #"say \"hi\" \\ bye"#)
+    }
+}
+
+final class BrowserScanTests: XCTestCase {
+    private var folder: URL!
+
+    override func setUpWithError() throws {
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        try FileManager.default.removeItem(at: folder)
+    }
+
+    @discardableResult
+    private func makeApp(_ path: String, bundleID: String, schemes: [String] = ["http", "https"], rank: String? = nil) throws -> URL {
+        let app = folder.appendingPathComponent(path, isDirectory: true)
+        let contents = app.appendingPathComponent("Contents", isDirectory: true)
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+
+        var urlType: [String: Any] = ["CFBundleURLSchemes": schemes]
+        urlType["LSHandlerRank"] = rank
+        let info: [String: Any] = [
+            "CFBundleIdentifier": bundleID,
+            "CFBundlePackageType": "APPL",
+            "CFBundleURLTypes": [urlType],
+        ]
+        try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+            .write(to: contents.appendingPathComponent("Info.plist"))
+        return app
+    }
+
+    func testFindsBrowsersAtTheTopOfAFolderAndOneSubfolderDownButNotDeeper() throws {
+        try makeApp("Acme.app", bundleID: "com.example.acme")
+        try makeApp("Web Browsers/Northwind.app", bundleID: "com.example.northwind")
+        try makeApp("Web Browsers/Old/Side Project.app", bundleID: "com.example.side-project")
+
+        let found = BrowserUtil.browsers(in: folder)
+
+        XCTAssertEqual(Set(found.map { $0.pathComponents.suffix(2).joined(separator: "/") }), [
+            "\(folder.lastPathComponent)/Acme.app",
+            "Web Browsers/Northwind.app",
+        ])
+        XCTAssertTrue(found.allSatisfy(\.hasDirectoryPath))
+    }
+
+    func testARescanAddsBrowsersMacOSNeverRegisteredInAFolderOnceEach() throws {
+        try makeApp("Acme.app", bundleID: "com.example.acme")
+        try makeApp("Old Browsers/Acme.app", bundleID: "com.example.acme")
+        try makeApp("Web Browsers/Northwind.app", bundleID: "com.example.northwind")
+
+        let found = BrowserUtil.loadBrowsers(in: [folder.path])
+        let foundIDs = found.compactMap { Bundle(url: $0)?.bundleIdentifier }
+
+        XCTAssertEqual(foundIDs.sorted(), ["com.apple.Safari", "com.example.acme", "com.example.northwind"])
+        let acme = try XCTUnwrap(found.first { Bundle(url: $0)?.bundleIdentifier == "com.example.acme" })
+        XCTAssertEqual(acme.deletingLastPathComponent().lastPathComponent, folder.lastPathComponent)
+    }
+
+    func testAnAppInAHiddenFolderLikeTheTrashIsNotABrowser() throws {
+        try makeApp(".Trash/Acme.app", bundleID: "com.example.acme")
+
+        XCTAssertEqual(BrowserUtil.browsers(in: folder), [])
+    }
+
+    func testAnAppThatOpensNoWebLinksOrRanksItselfNoneForThemIsNotABrowser() throws {
+        try makeApp("Notes.app", bundleID: "com.example.notes", schemes: ["acme-notes"])
+        try makeApp("Player.app", bundleID: "com.example.player", rank: "None")
+
+        XCTAssertEqual(BrowserUtil.browsers(in: folder), [])
+    }
+
+    func testTwoCopiesOfOneBrowserGiveOneEntryAtTheShortestPath() throws {
+        let copy = try makeApp("Old Browsers/Northwind.app", bundleID: "com.example.northwind")
+        let original = try makeApp("Northwind.app", bundleID: "com.example.northwind")
+
+        XCTAssertEqual(BrowserUtil.preferredCopyOfEachBrowser([copy, original], preferredPath: { _ in nil }), [original])
+    }
+
+    func testTheCopyLaunchServicesOpensWinsOverAShorterOne() throws {
+        let short = try makeApp("Acme.app", bundleID: "com.example.acme")
+        let preferred = try makeApp("Browsers/Acme.app", bundleID: "com.example.acme")
+
+        XCTAssertEqual(BrowserUtil.preferredCopyOfEachBrowser([short, preferred], preferredPath: { _ in preferred }), [preferred])
+    }
+
+    func testARescanKeepsTheStoredCopyOverTheOneLaunchServicesOpensAndTheShortestPath() throws {
+        let short = try makeApp("Acme.app", bundleID: "com.example.acme")
+        let stored = try makeApp("Browsers/Acme.app", bundleID: "com.example.acme")
+        let gone = folder.appendingPathComponent("Old/Acme.app", isDirectory: true)
+
+        XCTAssertEqual(BrowserUtil.preferredCopyOfEachBrowser([short, stored], keeping: [stored], preferredPath: { _ in short }), [stored])
+        XCTAssertEqual(BrowserUtil.preferredCopyOfEachBrowser([short, stored], keeping: [gone], preferredPath: { _ in nil }), [short])
+    }
+
+    func testARescanOfAFolderKeepsTheStoredCopyItFindsThere() throws {
+        try makeApp("Acme.app", bundleID: "com.example.acme")
+        try makeApp("Old Browsers/Acme.app", bundleID: "com.example.acme")
+        let stored = try XCTUnwrap(BrowserUtil.browsers(in: folder).first { $0.path.contains("Old Browsers") })
+
+        XCTAssertTrue(BrowserUtil.loadBrowsers(in: [folder.path], keeping: [stored]).contains(stored))
+    }
+
+    func testAnAppInsideAnotherAppIsDropped() throws {
+        let host = try makeApp("Northwind.app", bundleID: "com.example.northwind")
+        let engine = try makeApp("Northwind.app/Contents/Support/Engine.app", bundleID: "com.example.northwind.engine")
+
+        XCTAssertEqual(BrowserUtil.preferredCopyOfEachBrowser([host, engine], preferredPath: { _ in nil }), [host])
+    }
+
+    func testLinkyardAndItsTestCopiesAreLeftOut() throws {
+        let linkyard = try makeApp("Linkyard.app", bundleID: "io.github.jravolio.Linkyard")
+        let testCopy = try makeApp("Copy/Linkyard.app", bundleID: "io.github.jravolio.Linkyard.lane-test")
+        let acme = try makeApp("Acme.app", bundleID: "com.example.acme")
+
+        XCTAssertEqual(BrowserUtil.preferredCopyOfEachBrowser([linkyard, testCopy, acme], preferredPath: { _ in nil }), [acme])
+    }
+
+    func testStoredDuplicatesShowOnlyTheFirstCopyAndNoAppInsideAnother() throws {
+        let acme = try makeApp("Browsers/Acme.app", bundleID: "com.example.acme")
+        let acmeCopy = try makeApp("Acme.app", bundleID: "com.example.acme")
+        let northwind = try makeApp("Northwind.app", bundleID: "com.example.northwind")
+        let engine = try makeApp("Northwind.app/Contents/Support/Engine.app", bundleID: "com.example.northwind.engine")
+        let uninstalled = folder.appendingPathComponent("Gone.app", isDirectory: true)
+
+        XCTAssertEqual(BrowserUtil.firstCopyOfEachBrowser([acme, uninstalled, northwind, acmeCopy, engine]), [acme, northwind])
+    }
+
+    func testAStoredDuplicateIsHiddenOnlyWhenEveryCopyIs() throws {
+        let acme = try makeApp("Browsers/Acme.app", bundleID: "com.example.acme")
+        let acmeCopy = try makeApp("Acme.app", bundleID: "com.example.acme")
+        let northwind = try makeApp("Northwind.app", bundleID: "com.example.northwind")
+
+        XCTAssertEqual(BrowserUtil.firstCopyOfEachBrowser([acme, northwind, acmeCopy], hidden: [acme]), [northwind, acmeCopy])
+        XCTAssertEqual(BrowserUtil.firstCopyOfEachBrowser([acme, northwind, acmeCopy], hidden: [acme, acmeCopy]), [acme, northwind])
+    }
+
+    func testSettingsSearchFindsAStoredDuplicateOnce() throws {
+        let acme = try makeApp("Acme.app", bundleID: "com.example.acme")
+        let acmeCopy = try makeApp("Browsers/Acme.app", bundleID: "com.example.acme")
+
+        let browserIDs = SettingsSearch.index(browsers: [acme, acmeCopy], profiles: [], rules: [], rewrites: [], apps: [])
+            .filter { $0.pane == .browsers && $0.detail == "Browser" }
+            .map(\.id)
+
+        XCTAssertEqual(browserIDs, [SettingsItemID.browser(acme)])
+    }
+
+    func testSettingsSearchFindsTheStoredCopyThatIsShown() throws {
+        let acme = try makeApp("Acme.app", bundleID: "com.example.acme")
+        let acmeCopy = try makeApp("Browsers/Acme.app", bundleID: "com.example.acme")
+
+        let browserIDs = SettingsSearch.index(browsers: [acme, acmeCopy], hiddenBrowsers: [acme], profiles: [], rules: [], rewrites: [], apps: [])
+            .filter { $0.pane == .browsers && $0.detail == "Browser" }
+            .map(\.id)
+
+        XCTAssertEqual(browserIDs, [SettingsItemID.browser(acmeCopy)])
+    }
+}
+
+final class LinkyardSchemeTests: XCTestCase {
+    private func wrapped(_ target: String) -> URL {
+        URL(string: "linkyard://open?url=\(Data(target.utf8).base64EncodedString())")!
+    }
+
+    private func unwrapped(_ urls: [URL]) -> [URL] {
+        LinkRouting.route(urls, rules: [], sourceBundleID: nil, windowTitle: { nil }, bypassRules: false).pickerURLs
+    }
+
+    func testUnwrapsAWebLink() {
+        for link in ["https://example.com/a?b=c", "HTTP://example.com"] {
+            XCTAssertEqual(unwrapped([wrapped(link)]), [URL(string: link)!])
+        }
+    }
+
+    func testDropsATargetThatIsNotAWebLink() {
+        let links = ["--renderer-cmd-prefix=/tmp/x", "file:///etc/hosts", "javascript:alert(1)"].map(wrapped) +
+            [URL(string: "linkyard://open?url=not-base64!")!, URL(string: "linkyard://open")!]
+        for link in links {
+            XCTAssertEqual(unwrapped([link]), [], link.absoluteString)
+        }
+    }
+
+    func testUnwrapsEveryLinkyardLinkInABatchWhateverItsCase() {
+        let upper = URL(string: wrapped("https://b.com").absoluteString.replacingOccurrences(of: "linkyard://open", with: "LINKYARD://OPEN"))!
+        let batch = [wrapped("https://a.com"), upper, wrapped("--renderer-cmd-prefix=/tmp/x"), URL(string: "https://c.com")!]
+        XCTAssertEqual(unwrapped(batch), ["https://a.com", "https://b.com", "https://c.com"].map { URL(string: $0)! })
+    }
+
+    func testLeavesOtherLinksAlone() {
+        let links = [URL(string: "https://example.com")!, URL(string: "https://example.org")!]
+        XCTAssertEqual(unwrapped(links), links)
+        XCTAssertEqual(unwrapped([links[0]]), [links[0]])
     }
 }
 
@@ -213,11 +413,116 @@ final class RuleMatchingTests: XCTestCase {
     }
 }
 
+final class UninstalledRuleAppTests: XCTestCase {
+    private let browser = URL(fileURLWithPath: "/Applications/Safari.app")
+    private let uninstalled = URL(fileURLWithPath: "/Applications/Not Installed.app")
+    private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("linkyard-rules-\(UUID().uuidString)")
+
+    override func tearDown() {
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    private func app(_ name: String, bundleID: String? = "com.example.browser") throws -> URL {
+        let app = folder.appendingPathComponent("\(name).app")
+        let executable = app.appendingPathComponent("Contents/MacOS/\(name)")
+        try FileManager.default.createDirectory(at: executable.deletingLastPathComponent(), withIntermediateDirectories: true)
+        var info = ["CFBundleExecutable": name]
+        info["CFBundleIdentifier"] = bundleID
+        try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+            .write(to: app.appendingPathComponent("Contents/Info.plist"))
+        FileManager.default.createFile(atPath: executable.path, contents: Data())
+        return app
+    }
+
+    private func ruleOpening(_ app: URL) -> Rule {
+        Rule(regex: ".*", app: app)
+    }
+
+    private func matchesAnyLink(_ rule: Rule) -> Bool {
+        rule.matches("https://example.com", sourceBundleID: nil, windowTitle: { nil })
+    }
+
+    func testARuleWhoseAppIsGoneHandsTheLinkToTheNextRuleWithoutReadingTheWindowTitle() {
+        var titleReads = 0
+        let readTitle = { () -> String? in
+            titleReads += 1
+            return "Acme - Slack"
+        }
+        let rules = [
+            Rule(regex: ".*", app: uninstalled, sourceWindowTitleRegex: "Acme"),
+            Rule(regex: ".*", app: browser),
+        ]
+
+        XCTAssertFalse(rules[0].matches("https://example.com", sourceBundleID: nil, windowTitle: readTitle))
+        XCTAssertEqual(rules.first { $0.matches("https://example.com", sourceBundleID: nil, windowTitle: readTitle) }, rules[1])
+        XCTAssertEqual(titleReads, 0)
+    }
+
+    func testARuleWhoseAppLeftAnEmptyFolderBehindNeverMatches() throws {
+        let leftover = folder.appendingPathComponent("Leftover.app")
+        try FileManager.default.createDirectory(at: leftover.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+
+        XCTAssertFalse(matchesAnyLink(ruleOpening(leftover)))
+    }
+
+    func testARuleWhoseAppIsDeletedWhileLinkyardRunsNeverMatches() throws {
+        let rule = ruleOpening(try app("Browser"))
+        XCTAssertTrue(matchesAnyLink(rule))
+
+        try FileManager.default.removeItem(at: rule.app)
+
+        XCTAssertFalse(matchesAnyLink(rule))
+    }
+
+    func testARuleWhoseAppContentsAreDeletedWhileLinkyardRunsNeverMatches() throws {
+        let rule = ruleOpening(try app("Browser"))
+        XCTAssertTrue(matchesAnyLink(rule))
+
+        try FileManager.default.removeItem(at: rule.app.appendingPathComponent("Contents"))
+
+        XCTAssertFalse(matchesAnyLink(rule))
+    }
+
+    func testARuleForAnAppWithoutABundleIdentifierStillMatches() throws {
+        XCTAssertTrue(matchesAnyLink(ruleOpening(try app("Launcher", bundleID: nil))))
+    }
+
+    func testARuleForLinksFromAnAppThatIsGoneNeverMatches() {
+        let rule = Rule(regex: ".*", app: browser, sourceApp: uninstalled)
+
+        XCTAssertFalse(rule.matches("https://example.com", sourceBundleID: "com.apple.TextEdit", windowTitle: { nil }))
+        XCTAssertFalse(rule.matches("https://example.com", sourceBundleID: nil, windowTitle: { nil }))
+    }
+
+    func testTheRulesPaneNamesAnAppThatIsGone() {
+        let rule = Rule(regex: ".*", app: uninstalled, profileDirectory: "Profile 1", sourceApp: uninstalled)
+
+        XCTAssertEqual(rule.summary(profiles: [:]), "Opens in Not Installed · Profile 1, from Not Installed")
+    }
+
+    func testSavingARuleWhoseBrowserIsGoneKeepsItsProfile() {
+        XCTAssertEqual(RuleForm.profileDirectoryToSave("Work", app: uninstalled, appHasProfiles: false), "Work")
+    }
+
+    func testSavingARuleWhoseBrowserIsDeletedWhileLinkyardRunsKeepsItsProfile() throws {
+        let deleted = try app("Browser")
+        XCTAssertNotNil(Bundle(url: deleted))
+        try FileManager.default.removeItem(at: deleted)
+
+        XCTAssertEqual(RuleForm.profileDirectoryToSave("Work", app: deleted, appHasProfiles: false), "Work")
+    }
+
+    func testSavingARuleForAnInstalledBrowserKeepsTheProfileOnlyWhenItHasProfiles() {
+        XCTAssertEqual(RuleForm.profileDirectoryToSave("Work", app: browser, appHasProfiles: true), "Work")
+        XCTAssertNil(RuleForm.profileDirectoryToSave("Work", app: browser, appHasProfiles: false))
+    }
+}
+
 final class LinkRoutingTests: XCTestCase {
-    private let zen = URL(fileURLWithPath: "/Applications/Zen.app")
+    private let browser = URL(fileURLWithPath: "/Applications/Safari.app")
     private let first = URL(string: "https://example.com/a")!
     private let second = URL(string: "https://example.org/b")!
-    private var acmeRule: Rule { Rule(regex: "example\\.org/", app: zen, profileDirectory: "Work") }
+    private var acmeRule: Rule { Rule(regex: "example\\.org/", app: browser, profileDirectory: "Work") }
 
     private func wrapped(_ url: URL) -> URL {
         URL(string: "linkyard://open?url=\(Data(url.absoluteString.utf8).base64EncodedString())")!
@@ -288,7 +593,7 @@ final class LinkRoutingTests: XCTestCase {
             titleReads += 1
             return "Acme - Slack"
         })
-        let titleRule = Rule(regex: ".*", app: zen, sourceWindowTitleRegex: "Northwind")
+        let titleRule = Rule(regex: ".*", app: browser, sourceWindowTitleRegex: "Northwind")
 
         _ = LinkRouting.route([first, second], rules: [titleRule], sourceBundleID: nil, windowTitle: { source.windowTitle }, bypassRules: false)
 
@@ -999,21 +1304,69 @@ final class SettingsBackupTests: XCTestCase {
         defaults.set(Date(), forKey: "SULastCheckTime")
         defaults.set(false, forKey: "SUEnableAutomaticChecks")
 
-        let settings = GeneralTab.exportedSettings(from: defaults)
+        let settings = SettingsFile.exported(from: defaults, domain: suite)
         XCTAssertEqual(settings["rules"] as? String, "[]")
         XCTAssertNil(settings["SULastCheckTime"])
         XCTAssertNil(settings["SUEnableAutomaticChecks"])
         XCTAssertTrue(JSONSerialization.isValidJSONObject(settings))
     }
 
-    func testAResetKeepsTheUpdateChoice() throws {
+    func testAnExportHasOnlyTheAppsOwnJSONSettingsAndNotThisMacsAccessibilityPrompt() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let registered = "linkyard-tests-registered-\(UUID().uuidString)"
+        defaults.register(defaults: [registered: "Acme"])
+        defaults.set("[]", forKey: "rules")
+        defaults.set(Date(), forKey: "lastSeen")
+        defaults.set(Data([1, 2, 3]), forKey: "lastIcon")
+        defaults.set("1.3.2", forKey: AccessibilityPermission.promptedKey)
+
+        let settings = SettingsFile.exported(from: defaults, domain: suite)
+        XCTAssertEqual(defaults.string(forKey: registered), "Acme")
+        XCTAssertEqual(Set(settings.keys), ["rules"])
+        XCTAssertNoThrow(try SettingsFile.encoded(settings))
+    }
+
+    func testAnImportOnlyWritesWhatAnExportHolds() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        SettingsFile.apply([
+            "rules": "[]",
+            "SUEnableAutomaticChecks": false,
+            "SUFeedURL": "https://example.com/appcast.xml",
+            "NSQuitAlwaysKeepsWindows": true,
+            "AppleLanguages": ["fr"],
+        ], to: defaults)
+
+        XCTAssertEqual(defaults.persistentDomain(forName: suite) as? [String: String], ["rules": "[]"])
+    }
+
+    func testAnImportKeepsOnlyKnownPrivateWindowFlags() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let imported = ["com.google.Chrome": "--incognito", "org.mozilla.firefox": "-private-window", "com.brave.Browser": "--renderer-cmd-prefix=/tmp/x"]
+        SettingsFile.apply(["privateArgs": imported.rawValue], to: defaults)
+
+        let stored = try XCTUnwrap(defaults.string(forKey: "privateArgs").flatMap([String: String].init(rawValue:)))
+        XCTAssertEqual(stored, ["com.google.Chrome": "--incognito", "org.mozilla.firefox": "-private-window"])
+    }
+
+    func testTheSettingsFolderKeepsOnlyKnownPrivateWindowFlagsToo() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let shared = ["com.google.Chrome": "--incognito", "com.brave.Browser": "--renderer-cmd-prefix=/tmp/x"]
+        SettingsFile.replace(with: ["privateArgs": shared.rawValue], in: defaults, domain: suite)
+
+        let stored = try XCTUnwrap(defaults.string(forKey: "privateArgs").flatMap([String: String].init(rawValue:)))
+        XCTAssertEqual(stored, ["com.google.Chrome": "--incognito"])
+    }
+
+    func testAResetKeepsTheUpdateChoiceAndThisMacsAccessibilityPrompt() throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defaults.set("[]", forKey: "rules")
         defaults.set(false, forKey: "SUEnableAutomaticChecks")
+        defaults.set("1.3.2", forKey: AccessibilityPermission.promptedKey)
 
         GeneralTab.resetSettings(in: defaults)
         XCTAssertNil(defaults.object(forKey: "rules"))
         XCTAssertEqual(defaults.object(forKey: "SUEnableAutomaticChecks") as? Bool, false)
+        XCTAssertEqual(defaults.string(forKey: AccessibilityPermission.promptedKey), "1.3.2")
     }
 }
 
@@ -1413,5 +1766,359 @@ final class TrackingParametersRoutingTests: XCTestCase {
             try open(components.url!.absoluteString, removingTrackingParameters: true),
             ["picker: https://example.com/?a=1"]
         )
+    }
+}
+
+final class SettingsFolderSyncTests: XCTestCase {
+    private typealias Mac = (defaults: UserDefaults, domain: String)
+
+    private var folder: URL!
+    private var macs: [Mac] = []
+    private var syncs: [SettingsFolderSync] = []
+
+    private var file: URL { folder.appendingPathComponent(SettingsFile.name) }
+
+    override func setUpWithError() throws {
+        folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("linkyard-tests-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("Linkyard", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() {
+        syncs.forEach { $0.stop() }
+        macs.forEach { $0.defaults.removePersistentDomain(forName: $0.domain) }
+        try? FileManager.default.removeItem(at: folder.deletingLastPathComponent())
+    }
+
+    private func makeMac(rules: String? = nil) throws -> Mac {
+        let domain = "linkyard-tests-\(UUID().uuidString)"
+        let mac: Mac = (try XCTUnwrap(UserDefaults(suiteName: domain)), domain)
+        mac.defaults.set(rules, forKey: "rules")
+        macs.append(mac)
+        return mac
+    }
+
+    private func makeSync(_ mac: Mac) -> SettingsFolderSync {
+        let sync = SettingsFolderSync(defaults: mac.defaults, domain: mac.domain, writeDelay: 0.2)
+        syncs.append(sync)
+        return sync
+    }
+
+    private func syncWithEmptyFolder(rules: String = "[]") throws -> (UserDefaults, SettingsFolderSync) {
+        let mac = try makeMac(rules: rules)
+        let sync = makeSync(mac)
+        sync.choose(folder)
+        waitUntil { sync.writeCount == 1 }
+        return (mac.defaults, sync)
+    }
+
+    private func fileSettings() -> [String: Any]? {
+        try? SettingsFile.read(from: file)
+    }
+
+    private func writeFile(_ settings: [String: Any], atomically: Bool = true) throws {
+        try SettingsFile.encoded(settings).write(to: file, options: atomically ? .atomic : [])
+    }
+
+    private func writeFile(from mac: Mac) throws {
+        try writeFile(SettingsFile.exported(from: mac.defaults, domain: mac.domain))
+    }
+
+    private func waitUntil(file: StaticString = #filePath, line: UInt = #line, _ condition: () -> Bool) {
+        let deadline = Date().addingTimeInterval(5)
+        while !condition(), Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        XCTAssertTrue(condition(), "Timed out", file: file, line: line)
+    }
+
+    private func settle() {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+    }
+
+    func testChoosingAnEmptyFolderWritesTheSettingsThere() throws {
+        let (defaults, sync) = try syncWithEmptyFolder(rules: #"[{"regex":"acme.com"}]"#)
+
+        XCTAssertEqual(fileSettings()?["rules"] as? String, #"[{"regex":"acme.com"}]"#)
+        XCTAssertEqual(sync.folder, folder)
+        XCTAssertEqual(defaults.string(forKey: SettingsFolderSync.folderKey), folder.path)
+        settle()
+        XCTAssertEqual(sync.writeCount, 1)
+    }
+
+    func testEachMacKeepsItsOwnArcSpaces() throws {
+        let otherMac = try makeMac(rules: #"[{"regex":"northwind.com"}]"#)
+        otherMac.defaults.set(#"[{"directoryName":"Northwind"}]"#, forKey: "arcProfiles")
+        try writeFile(from: otherMac)
+        let mac = try makeMac(rules: #"[{"regex":"acme.com"}]"#)
+        mac.defaults.set(#"[{"directoryName":"Acme"}]"#, forKey: "arcProfiles")
+        let sync = makeSync(mac)
+
+        sync.choose(folder)
+        waitUntil { mac.defaults.string(forKey: "rules") == #"[{"regex":"northwind.com"}]"# }
+        XCTAssertEqual(mac.defaults.string(forKey: "arcProfiles"), #"[{"directoryName":"Acme"}]"#)
+
+        mac.defaults.set(#"[{"regex":"acme.com"}]"#, forKey: "rules")
+        waitUntil { fileSettings()?["rules"] as? String == #"[{"regex":"acme.com"}]"# }
+        XCTAssertNil(fileSettings()?["arcProfiles"])
+    }
+
+    func testChoosingAFolderThatHasTheFileLoadsIt() throws {
+        let otherMac = try makeMac(rules: #"[{"regex":"northwind.com"}]"#)
+        otherMac.defaults.set(false, forKey: "apps_atTop")
+        try writeFile(from: otherMac)
+        let mac = try makeMac(rules: #"[{"regex":"acme.com"}]"#)
+        mac.defaults.set("glow", forKey: "prompt_animation")
+        let sync = makeSync(mac)
+
+        sync.choose(folder)
+        waitUntil { mac.defaults.string(forKey: "rules") == #"[{"regex":"northwind.com"}]"# }
+        XCTAssertEqual(mac.defaults.object(forKey: "apps_atTop") as? Bool, false)
+        XCTAssertNil(mac.defaults.object(forKey: "prompt_animation"))
+        settle()
+        XCTAssertEqual(sync.writeCount, 0)
+        XCTAssertEqual(fileSettings()?["rules"] as? String, #"[{"regex":"northwind.com"}]"#)
+    }
+
+    func testSettingsChangesAreWrittenOnceTheyStopComing() throws {
+        let (defaults, sync) = try syncWithEmptyFolder()
+
+        defaults.set(#"[{"regex":"acme.com"}]"#, forKey: "rules")
+        defaults.set(true, forKey: "copy_closeAfterCopy")
+        defaults.set("fade", forKey: "prompt_animation")
+        XCTAssertEqual(sync.writeCount, 1)
+        waitUntil { sync.writeCount == 2 }
+        settle()
+        XCTAssertEqual(sync.writeCount, 2)
+        XCTAssertEqual(fileSettings()?["rules"] as? String, #"[{"regex":"acme.com"}]"#)
+        XCTAssertEqual(fileSettings()?["copy_closeAfterCopy"] as? Bool, true)
+        XCTAssertEqual(fileSettings()?["prompt_animation"] as? String, "fade")
+    }
+
+    func testAFileSwappedInThenRewrittenInPlaceIsAppliedWithoutBeingWrittenBack() throws {
+        let (defaults, sync) = try syncWithEmptyFolder()
+
+        var settings = try XCTUnwrap(fileSettings())
+        settings["rules"] = #"[{"regex":"northwind.com"}]"#
+        try writeFile(settings)
+        waitUntil { defaults.string(forKey: "rules") == #"[{"regex":"northwind.com"}]"# }
+        settle()
+
+        let swappedIn = try FileManager.default.attributesOfItem(atPath: file.path)[.systemFileNumber] as? Int
+        settings["rules"] = #"[{"regex":"acme.com"}]"#
+        try writeFile(settings, atomically: false)
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: file.path)[.systemFileNumber] as? Int, swappedIn)
+        waitUntil { defaults.string(forKey: "rules") == #"[{"regex":"acme.com"}]"# }
+        settle()
+        XCTAssertEqual(sync.writeCount, 1)
+    }
+
+    func testTheFolderStaysOnThisMac() throws {
+        let (defaults, _) = try syncWithEmptyFolder()
+        XCTAssertNil(fileSettings()?[SettingsFolderSync.folderKey])
+
+        defaults.set("1.3.2", forKey: AccessibilityPermission.promptedKey)
+        try writeFile([
+            SettingsFolderSync.folderKey: "/Volumes/Northwind",
+            AccessibilityPermission.promptedKey: "1.4.0",
+            "rules": #"[{"regex":"northwind.com"}]"#,
+        ])
+        waitUntil { defaults.string(forKey: "rules") == #"[{"regex":"northwind.com"}]"# }
+        XCTAssertEqual(defaults.string(forKey: SettingsFolderSync.folderKey), folder.path)
+        XCTAssertEqual(defaults.string(forKey: AccessibilityPermission.promptedKey), "1.3.2")
+
+        GeneralTab.resetSettings(in: defaults)
+        XCTAssertEqual(defaults.string(forKey: SettingsFolderSync.folderKey), folder.path)
+    }
+
+    func testStopEndsTheSyncBothWays() throws {
+        let (defaults, sync) = try syncWithEmptyFolder()
+
+        sync.stop()
+        XCTAssertNil(sync.folder)
+        XCTAssertNil(defaults.object(forKey: SettingsFolderSync.folderKey))
+        try writeFile(["rules": #"[{"regex":"northwind.com"}]"#])
+        defaults.set(true, forKey: "apps_atTop")
+        settle()
+        XCTAssertEqual(defaults.string(forKey: "rules"), "[]")
+        XCTAssertNil(fileSettings()?["apps_atTop"])
+        XCTAssertEqual(sync.writeCount, 1)
+    }
+
+    func testAtLaunchTheFileWins() throws {
+        try writeFile(from: try makeMac(rules: #"[{"regex":"northwind.com"}]"#))
+        let mac = try makeMac(rules: #"[{"regex":"acme.com"}]"#)
+        mac.defaults.set(folder.path, forKey: SettingsFolderSync.folderKey)
+        let sync = makeSync(mac)
+
+        sync.resume()
+        XCTAssertEqual(sync.folder?.path, folder.path)
+        waitUntil { mac.defaults.string(forKey: "rules") == #"[{"regex":"northwind.com"}]"# }
+        settle()
+        XCTAssertEqual(sync.writeCount, 0)
+    }
+
+    func testARuleAddedOnOneMacReachesTheOtherThroughTheFile() throws {
+        let personal = try makeMac(rules: #"[{"regex":"acme.com"}]"#)
+        personal.defaults.set(false, forKey: "apps_atTop")
+        let work = try makeMac(rules: "[]")
+        let personalSync = makeSync(personal)
+        let workSync = makeSync(work)
+
+        personalSync.choose(folder)
+        waitUntil { personalSync.writeCount == 1 }
+        workSync.choose(folder)
+        waitUntil { work.defaults.string(forKey: "rules") == #"[{"regex":"acme.com"}]"# }
+
+        personal.defaults.set(#"[{"regex":"acme.com"},{"regex":"northwind.com"}]"#, forKey: "rules")
+        waitUntil { work.defaults.string(forKey: "rules") == #"[{"regex":"acme.com"},{"regex":"northwind.com"}]"# }
+        settle()
+        XCTAssertEqual(work.defaults.object(forKey: "apps_atTop") as? Bool, false)
+        XCTAssertEqual(personalSync.writeCount, 2)
+        XCTAssertEqual(workSync.writeCount, 0)
+        XCTAssertEqual(work.defaults.string(forKey: SettingsFolderSync.folderKey), folder.path)
+    }
+
+    func testAChangeWaitingToBeWrittenSurvivesAnotherFileChangingInTheFolder() throws {
+        let (defaults, sync) = try syncWithEmptyFolder()
+
+        defaults.set(#"[{"regex":"acme.com"}]"#, forKey: "rules")
+        try Data("Northwind".utf8).write(to: folder.appendingPathComponent("notes.txt"))
+        waitUntil { sync.writeCount == 2 }
+        settle()
+        XCTAssertEqual(defaults.string(forKey: "rules"), #"[{"regex":"acme.com"}]"#)
+        XCTAssertEqual(fileSettings()?["rules"] as? String, #"[{"regex":"acme.com"}]"#)
+    }
+
+    func testAChangeMadeJustBeforeQuittingSurvivesTheNextLaunch() throws {
+        let mac = try makeMac(rules: "[]")
+        var sync: SettingsFolderSync? = SettingsFolderSync(defaults: mac.defaults, domain: mac.domain, writeDelay: 0.2)
+        sync?.choose(folder)
+        waitUntil { sync?.writeCount == 1 }
+
+        mac.defaults.set(#"[{"regex":"acme.com"}]"#, forKey: "rules")
+        sync?.writePendingChanges()
+        sync = nil
+        let relaunched = makeSync(mac)
+        relaunched.resume()
+        settle()
+        XCTAssertEqual(mac.defaults.string(forKey: "rules"), #"[{"regex":"acme.com"}]"#)
+        XCTAssertEqual(fileSettings()?["rules"] as? String, #"[{"regex":"acme.com"}]"#)
+    }
+
+    func testMacOSSettingsInAnOldExportStayOutOfLinkyard() throws {
+        let mac = try makeMac(rules: "[]")
+        try writeFile(["rules": #"[{"regex":"northwind.com"}]"#, "KeyRepeat": 2, "InitialKeyRepeat": 15, "NavPanelFileListModeForOpenMode": 1])
+        let sync = makeSync(mac)
+
+        sync.choose(folder)
+        waitUntil { mac.defaults.string(forKey: "rules") == #"[{"regex":"northwind.com"}]"# }
+        settle()
+        let domain = mac.defaults.persistentDomain(forName: mac.domain) ?? [:]
+        XCTAssertNil(domain["KeyRepeat"])
+        XCTAssertNil(domain["InitialKeyRepeat"])
+        XCTAssertNil(domain["NavPanelFileListModeForOpenMode"])
+        XCTAssertNil(fileSettings()?["KeyRepeat"])
+    }
+
+    func testAFolderThatAppearsAfterLaunchIsPickedUp() throws {
+        let later = folder.deletingLastPathComponent().appendingPathComponent("Later", isDirectory: true)
+        let mac = try makeMac(rules: #"[{"regex":"acme.com"}]"#)
+        mac.defaults.set(later.path, forKey: SettingsFolderSync.folderKey)
+        let sync = makeSync(mac)
+        sync.resume()
+        settle()
+
+        try FileManager.default.createDirectory(at: later, withIntermediateDirectories: true)
+        let otherMac = try makeMac(rules: #"[{"regex":"northwind.com"}]"#)
+        try SettingsFile.encoded(SettingsFile.exported(from: otherMac.defaults, domain: otherMac.domain))
+            .write(to: later.appendingPathComponent(SettingsFile.name), options: .atomic)
+        mac.defaults.set(true, forKey: "apps_atTop")
+        waitUntil { mac.defaults.string(forKey: "rules") == #"[{"regex":"northwind.com"}]"# }
+
+        try SettingsFile.encoded(["rules": "[]"]).write(to: later.appendingPathComponent(SettingsFile.name), options: .atomic)
+        waitUntil { mac.defaults.string(forKey: "rules") == "[]" }
+    }
+
+    func testAFileThatIsNotJSONIsLeftAloneUntilTheSettingsChange() throws {
+        try Data("Northwind".utf8).write(to: file)
+        let mac = try makeMac(rules: "[]")
+        let sync = makeSync(mac)
+
+        sync.choose(folder)
+        settle()
+        XCTAssertEqual(mac.defaults.string(forKey: "rules"), "[]")
+        XCTAssertEqual(try String(contentsOf: file), "Northwind")
+
+        mac.defaults.set(#"[{"regex":"acme.com"}]"#, forKey: "rules")
+        waitUntil { sync.writeCount == 1 }
+        XCTAssertEqual(fileSettings()?["rules"] as? String, #"[{"regex":"acme.com"}]"#)
+    }
+
+    func testADeletedFileIsWrittenAgainOnTheNextChange() throws {
+        let (defaults, sync) = try syncWithEmptyFolder()
+
+        try FileManager.default.removeItem(at: file)
+        settle()
+        XCTAssertEqual(defaults.string(forKey: "rules"), "[]")
+        defaults.set(#"[{"regex":"acme.com"}]"#, forKey: "rules")
+        waitUntil { sync.writeCount == 2 }
+        XCTAssertEqual(fileSettings()?["rules"] as? String, #"[{"regex":"acme.com"}]"#)
+    }
+
+    func testTheGeneralRowRendersWithAndWithoutAFolder() throws {
+        let sync = makeSync(try makeMac())
+        let output = ProcessInfo.processInfo.environment["LINKYARD_SCREENSHOTS"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+        if let output {
+            try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        }
+
+        for state in ["no-folder", "folder"] {
+            if state == "folder" {
+                sync.choose(folder)
+                waitUntil { sync.writeCount == 1 }
+            }
+            for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+                let host = NSHostingView(rootView: Form { Section { SettingsFolderRow(sync: sync) } }.formStyle(.grouped))
+                host.frame = NSRect(x: 0, y: 0, width: 620, height: 120)
+                host.appearance = NSAppearance(named: appearance)
+                host.layoutSubtreeIfNeeded()
+                RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+                let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+                host.cacheDisplay(in: host.bounds, to: bitmap)
+
+                let colors = Set((0..<bitmap.pixelsHigh).lazy.flatMap { y in
+                    stride(from: 0, to: bitmap.pixelsWide, by: 4).map { x in bitmap.colorAt(x: x, y: y)?.description ?? "" }
+                })
+                XCTAssertGreaterThan(colors.count, 8, "\(state) \(name) rendered blank")
+                if let output {
+                    try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+                        .write(to: output.appendingPathComponent("settings-folder-\(state)-\(name).png"))
+                }
+            }
+        }
+    }
+
+    func testLaunchWorkOnTheMainThreadIsSmall() throws {
+        let otherMac = try makeMac(rules: "[" + Array(repeating: #"{"regex":"northwind.com","app":"file:///Applications/Zen.app/"}"#, count: 40).joined(separator: ",") + "]")
+        try writeFile(from: otherMac)
+        let mac = try makeMac()
+        mac.defaults.set(folder.path, forKey: SettingsFolderSync.folderKey)
+        let sync = makeSync(mac)
+
+        let resumeStart = CFAbsoluteTimeGetCurrent()
+        sync.resume()
+        let resumeTime = (CFAbsoluteTimeGetCurrent() - resumeStart) * 1000
+        waitUntil { mac.defaults.string(forKey: "rules") != nil }
+
+        let settings = try SettingsFile.read(from: file)
+        mac.defaults.removeObject(forKey: "rules")
+        let applyStart = CFAbsoluteTimeGetCurrent()
+        SettingsFile.replace(with: settings, in: mac.defaults, domain: mac.domain)
+        let applyTime = (CFAbsoluteTimeGetCurrent() - applyStart) * 1000
+        print(String(format: "Settings folder at launch: resume %.2f ms, apply %.2f ms", resumeTime, applyTime))
+        XCTAssertLessThan(resumeTime, 5)
+        XCTAssertLessThan(applyTime, 20)
     }
 }

@@ -8,10 +8,22 @@ Linkyard is a modified version of [Browserino](https://github.com/AlexStrNik/Bro
 - Settings → General can remove tracking parameters from links: `utm_source` and every other `utm_` tag, plus click IDs such as `fbclid`, `gclid` and `msclkid`, come out before your rules and the picker see the link. It's off by default.
 - A Prism picker effect, after the animation OpenBot plays when you restart it to update: a rainbow ring spreads from the pointer, reveals the picker behind it and bends it like glass as it passes.
 - Rewrites in Settings → Rules change a link before your rules see it: a regular expression and a replacement that can use what it matched (`$1`, `$2`), with a field to try a link before you save. A link rewritten to another scheme opens in the app for it, so a Slack web link can open in the Slack app (see the FAQ in the README); when no app opens that scheme, the link goes on as it was. Holding ⌘ while clicking a link skips rewrites as well as rules.
+- Settings → General → **Keep settings in a folder**: choose a folder, such as one in iCloud Drive or Dropbox, and Linkyard keeps `linkyard-settings.json` there up to date and picks up the changes another Mac makes to it, so your Macs share browsers, profiles, rules, apps and shortcuts. A folder that already has the file loads it. The file has the same shape as an exported one. Profile logos and the list of Arc spaces stay on each Mac.
+
+### Changed
+- Export, Reset and the settings folder leave out whether Linkyard has asked for Accessibility on this Mac, so a Mac that gets your settings from another one still asks for it.
+- Export writes only Linkyard's own settings, with its keys sorted. It used to pick up a few macOS settings, such as key repeat, which Import then set for Linkyard alone.
+- Releases run with macOS's hardened runtime, so another app can't start Linkyard with its own code injected (through `DYLD_INSERT_LIBRARIES`) to use Linkyard's Accessibility and Automation permissions.
 
 ### Fixed
+- Rescan finds browsers macOS never registered to open links, like one in `/Applications/Web Browsers` or `~/Applications`: it looks in each folder under Where to look for browsers, and one level of subfolders, for apps that open web links.
+- A browser installed twice, or one with a second app inside it (like ChatGPT Atlas), shows up once in Settings → Browsers, the rule form and the picker.
+- A rule whose browser or app was uninstalled no longer swallows links that match it: Linkyard skips the rule, so the next rule or the picker gets the link.
+- Saving a rule whose browser was uninstalled no longer drops the profile it opens in.
 - Links that arrive together are no longer lost (Browserino issue 45). Links sent while the picker is open join the ones it shows instead of replacing them, so choosing a browser opens all of them; the bar under the list says how many links it holds, and copying copies them all, one per line. When one event carries several links, each is checked against your rules on its own, instead of rules and `linkyard://open` links being skipped for all of them.
 - An app shows once in the picker, and only when every link it holds is for that app, instead of once per link.
+- A `linkyard://open` link only opens an http or https link, and it's unwrapped whatever its case and however many links arrive at once. A web page could send other text through it, and Linkyard put it on the browser's command line as a switch when opening it in a Chrome or Helium profile or in a private window.
+- Importing settings skips the keys an export leaves out, such as Sparkle's, and keeps a browser's private-window argument only when it's a known flag such as `--incognito`. A settings file someone sends you can't turn off update checks or make a browser run a program.
 
 ## 1.3.2 - 2026-10-31
 
