@@ -363,25 +363,28 @@ struct PromptView: View {
                     scrollViewProxy.scrollTo(selectedRow, anchor: .center)
                 }
                 .background {
-                    Button(action: {
-                        openSelected(rows: rows, columns: columns, isIncognito: false)
-                    }) {}
-                    .opacity(0)
-                    .keyboardShortcut(.defaultAction)
+                    Group {
+                        Button(action: {
+                            openSelected(rows: rows, columns: columns, isIncognito: false)
+                        }) {}
+                        .opacity(0)
+                        .keyboardShortcut(.defaultAction)
 
-                    Button(action: {
-                        openSelected(rows: rows, columns: columns, isIncognito: true)
-                    }) {}
-                    .opacity(0)
-                    .keyboardShortcut(.return, modifiers: [.shift])
+                        Button(action: {
+                            openSelected(rows: rows, columns: columns, isIncognito: true)
+                        }) {}
+                        .opacity(0)
+                        .keyboardShortcut(.return, modifiers: [.shift])
 
-                    Button(action: {
-                        NSApplication.shared.keyWindow?.close()
-                    }) {}
-                    .opacity(0)
-                    .keyboardShortcut(.cancelAction)
+                        Button(action: {
+                            NSApplication.shared.keyWindow?.close()
+                        }) {}
+                        .opacity(0)
+                        .keyboardShortcut(.cancelAction)
 
-                    shortcutButtons(rows: rows, columns: columns)
+                        shortcutButtons(rows: rows, columns: columns)
+                    }
+                    .id(urls)
                 }
                 .onAppear {
                     prepareForLink()
@@ -425,6 +428,7 @@ struct PromptView: View {
                     )
                     .toolTip(links)
                     .accessibilityLabel(urls.count > 1 ? Text("\(urls.count) links, starting with \(host)") : Text(host))
+                    .id(urls)
                 }
 
                 Spacer()
