@@ -9,10 +9,6 @@ enum TrackingParameters {
         "vero_id", "wickedid",
     ]
 
-    static func cleaned(_ urls: [URL], in defaults: UserDefaults = .standard) -> [URL] {
-        defaults.bool(forKey: settingKey) ? urls.map(removing(from:)) : urls
-    }
-
     static func removing(from url: URL) -> URL {
         guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
               var components = URLComponents(url: url, resolvingAgainstBaseURL: false),

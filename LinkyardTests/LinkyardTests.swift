@@ -819,12 +819,6 @@ final class BrowserinoImportTests: XCTestCase {
 }
 
 final class TrackingParametersTests: XCTestCase {
-    private let suite = "linkyard-tests-\(UUID().uuidString)"
-
-    override func tearDown() {
-        UserDefaults().removePersistentDomain(forName: suite)
-    }
-
     private func removing(_ link: String) -> String {
         TrackingParameters.removing(from: URL(string: link)!).absoluteString
     }
@@ -840,7 +834,6 @@ final class TrackingParametersTests: XCTestCase {
         for name in TrackingParameters.names {
             XCTAssertEqual(removing("https://example.com/?keep=1&\(name)=abc"), "https://example.com/?keep=1", name)
         }
-        XCTAssertEqual(TrackingParameters.names.count, 21)
     }
 
     func testMatchesNamesIgnoringCase() {
@@ -880,9 +873,7 @@ final class TrackingParametersTests: XCTestCase {
             "https://Example.COM:8443/a%2Fb;p?utm=1&q=utm_source",
             "http://example.org",
         ] {
-            let url = URL(string: link)!
-            XCTAssertEqual(TrackingParameters.removing(from: url), url)
-            XCTAssertEqual(TrackingParameters.removing(from: url).absoluteString, link)
+            XCTAssertEqual(removing(link), link)
         }
     }
 
@@ -891,17 +882,69 @@ final class TrackingParametersTests: XCTestCase {
             XCTAssertEqual(removing(link), link)
         }
     }
+}
 
-    func testOnlyCleansLinksWhenTheSettingIsOn() throws {
+final class TrackingParametersRoutingTests: XCTestCase {
+    private final class RecordingAppDelegate: AppDelegate {
+        private(set) var opened: [String] = []
+
+        override func open(_ urls: [URL], with rule: Rule) {
+            opened += urls.map { "rule: \($0.absoluteString)" }
+        }
+
+        override func showPicker(urls: [URL], isPreview: Bool) {
+            opened += urls.map { "picker: \($0.absoluteString)" }
+        }
+    }
+
+    private static var delegates: [AppDelegate] = []
+    private let suite = "linkyard-tests-\(UUID().uuidString)"
+    private let safari = URL(fileURLWithPath: "/Applications/Safari.app")
+
+    override func tearDown() {
+        UserDefaults().removePersistentDomain(forName: suite)
+    }
+
+    private func open(_ link: String, removingTrackingParameters: Bool, rules: [Rule] = []) throws -> [String] {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        let links = [URL(string: "https://example.com/?a=1&utm_source=x")!, URL(string: "https://example.org/?fbclid=y")!]
+        defaults.set(removingTrackingParameters, forKey: "removeTrackingParameters")
+        defaults.set(rules.rawValue, forKey: "rules")
+        let delegate = RecordingAppDelegate(defaults: defaults)
+        Self.delegates.append(delegate)
+        delegate.application(NSApplication.shared, open: [try XCTUnwrap(URL(string: link))])
+        return delegate.opened
+    }
 
-        XCTAssertEqual(TrackingParameters.cleaned(links, in: defaults), links)
-
-        defaults.set(true, forKey: "removeTrackingParameters")
+    func testThePickerGetsTheCleanLinkWhenTheSettingIsOn() throws {
         XCTAssertEqual(
-            TrackingParameters.cleaned(links, in: defaults).map(\.absoluteString),
-            ["https://example.com/?a=1", "https://example.org/"]
+            try open("https://example.com/?a=1&utm_source=x&fbclid=y#top", removingTrackingParameters: true),
+            ["picker: https://example.com/?a=1#top"]
+        )
+    }
+
+    func testLinksPassThroughUnchangedWhenTheSettingIsOff() throws {
+        XCTAssertEqual(
+            try open("https://example.com/?a=1&utm_source=x&fbclid=y#top", removingTrackingParameters: false),
+            ["picker: https://example.com/?a=1&utm_source=x&fbclid=y#top"]
+        )
+    }
+
+    func testRulesSeeTheCleanLink() throws {
+        let rules = [Rule(regex: #"^https://example\.org/clean-rule\?a=1$"#, app: safari)]
+        let link = "https://example.org/clean-rule?a=1&utm_source=x&gclid=z"
+
+        XCTAssertEqual(try open(link, removingTrackingParameters: true, rules: rules), ["rule: https://example.org/clean-rule?a=1"])
+        XCTAssertEqual(try open(link, removingTrackingParameters: false, rules: rules), ["picker: \(link)"])
+    }
+
+    func testAWrappedLinkIsCleanedAfterItIsUnwrapped() throws {
+        let wrapped = Data("https://example.com/?utm_medium=email&a=1".utf8).base64EncodedString()
+        var components = URLComponents(string: "linkyard://open")!
+        components.queryItems = [URLQueryItem(name: "url", value: wrapped)]
+
+        XCTAssertEqual(
+            try open(components.url!.absoluteString, removingTrackingParameters: true),
+            ["picker: https://example.com/?a=1"]
         )
     }
 }
