@@ -83,7 +83,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // After launch work, so a link that launched the app reaches the picker first.
         DispatchQueue.main.async {
             self.updates.controller.startUpdater()
+            SettingsFolderSync.shared.resume()
         }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        SettingsFolderSync.shared.writePendingChanges()
     }
 
     @objc private func activeApplicationDidChange(_ notification: Notification) {

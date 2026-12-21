@@ -18,9 +18,10 @@ struct BrowsersTab: View {
         Binding(
             get: { !hiddenBrowsers.contains(browser) },
             set: { visible in
-                hiddenBrowsers.removeAll { $0 == browser }
+                let copies = browsers.filter { Bundle(url: $0)?.bundleIdentifier == Bundle(url: browser)?.bundleIdentifier }
+                hiddenBrowsers.removeAll { copies.contains($0) }
                 if !visible {
-                    hiddenBrowsers.append(browser)
+                    hiddenBrowsers.append(contentsOf: copies)
                 }
             }
         )
@@ -39,7 +40,8 @@ struct BrowsersTab: View {
     }
 
     var body: some View {
-        let shown = Array(browsers.enumerated().filter { Bundle(url: $0.element)?.bundleIdentifier != nil })
+        let firstCopies = BrowserUtil.firstCopyOfEachBrowser(browsers, hidden: hiddenBrowsers)
+        let shown = Array(browsers.enumerated().filter { firstCopies.contains($0.element) })
 
         SettingsForm {
             Section {
@@ -70,7 +72,7 @@ struct BrowsersTab: View {
                         .settingsItem("browsers.list")
                     Spacer()
                     Button("Rescan") {
-                        browsers = BrowserUtil.loadBrowsers(oldBrowsers: browsers)
+                        BrowserUtil.rescanBrowsers()
                     }
                     .settingsItem("browsers.rescan")
                 }
@@ -79,7 +81,7 @@ struct BrowsersTab: View {
             }
 
             Section {
-                ForEach(browsers, id: \.self) { browser in
+                ForEach(firstCopies, id: \.self) { browser in
                     if let bundleID = Bundle(url: browser)?.bundleIdentifier {
                         LabeledContent(browser.appDisplayName) {
                             TextField(browser.appDisplayName, text: privateArg(for: bundleID), prompt: Text("Not set"))
@@ -100,7 +102,7 @@ struct BrowsersTab: View {
         }
         .onAppear {
             if browsers.isEmpty {
-                browsers = BrowserUtil.loadBrowsers(oldBrowsers: browsers)
+                BrowserUtil.rescanBrowsers()
             }
         }
     }
