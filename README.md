@@ -129,7 +129,7 @@ Window-title rules need Accessibility access. Linkyard keeps it across updates f
 
 ## 🤝 Contributing
 
-Issues and pull requests are welcome. If your change touches a browser integration, say which browser and version you tested with.
+Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says what a bug report or a PR needs.
 
 ## 🤖 AI disclosure
 
