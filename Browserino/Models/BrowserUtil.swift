@@ -113,7 +113,7 @@ class BrowserUtil {
 
         if !args.isEmpty {
             configuration.createsNewApplicationInstance = true
-            configuration.arguments = args + urls.map(\.absoluteString)
+            configuration.arguments = launchArguments(args, urls: urls)
         }
 
         NSWorkspace.shared.open(
@@ -121,6 +121,10 @@ class BrowserUtil {
             withApplicationAt: app,
             configuration: configuration
         )
+    }
+
+    static func launchArguments(_ args: [String], urls: [URL]) -> [String] {
+        args + urls.filter { $0.scheme != nil }.map(\.absoluteString)
     }
 
     private static func openArcURLs(_ urls: [URL], isIncognito: Bool, profileDirectory: String?) -> Bool {
