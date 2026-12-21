@@ -457,6 +457,7 @@ struct PromptView: View {
                     )
                     .toolTip(links)
                     .accessibilityLabel(urls.count > 1 ? Text("\(urls.count) links, starting with \(host)") : Text(host))
+                    .layoutPriority(urls.count > 1 && MoreLinksStyle.current == .otherHosts ? -1 : 0)
                 }
 
                 Spacer()

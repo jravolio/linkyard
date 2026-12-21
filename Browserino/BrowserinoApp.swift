@@ -209,7 +209,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     
     func application(_ application: NSApplication, open urls: [URL]) {
-        let route = LinkRouting.route(urls, rules: rules, source: SourceRuleContext(application: lastSourceApplication), bypassRules: isCommandKeyPressed())
+        let source = SourceRuleContext(application: lastSourceApplication)
+        let route = LinkRouting.route(
+            urls,
+            rules: rules,
+            sourceBundleID: source.application?.bundleIdentifier,
+            windowTitle: { source.windowTitle },
+            bypassRules: isCommandKeyPressed()
+        )
 
         for open in route.ruleOpens {
             BrowserUtil.openURL([open.url], app: open.rule.app, isIncognito: false, profileDirectory: open.rule.profileDirectory)

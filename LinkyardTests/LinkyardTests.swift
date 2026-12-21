@@ -214,7 +214,6 @@ final class RuleMatchingTests: XCTestCase {
 
 final class LinkRoutingTests: XCTestCase {
     private let zen = URL(fileURLWithPath: "/Applications/Zen.app")
-    private let source = SourceRuleContext(application: nil, readTitle: { _ in nil })
     private let first = URL(string: "https://example.com/a")!
     private let second = URL(string: "https://example.org/b")!
     private var acmeRule: Rule { Rule(regex: "example\\.org/", app: zen, profileDirectory: "Work") }
@@ -224,41 +223,41 @@ final class LinkRoutingTests: XCTestCase {
     }
 
     func testOneLinkARuleMatchesOpensWithThatRule() {
-        let route = LinkRouting.route([second], rules: [acmeRule], source: source, bypassRules: false)
+        let route = LinkRouting.route([second], rules: [acmeRule], sourceBundleID: nil, windowTitle: { nil }, bypassRules: false)
 
         XCTAssertEqual(route.ruleOpens, [LinkRouting.RuleOpen(url: second, rule: acmeRule)])
         XCTAssertEqual(route.pickerURLs, [])
     }
 
     func testOneLinkNoRuleMatchesGoesToThePicker() {
-        let route = LinkRouting.route([first], rules: [acmeRule], source: source, bypassRules: false)
+        let route = LinkRouting.route([first], rules: [acmeRule], sourceBundleID: nil, windowTitle: { nil }, bypassRules: false)
 
         XCTAssertEqual(route.ruleOpens, [])
         XCTAssertEqual(route.pickerURLs, [first])
     }
 
     func testSeveralLinksWithoutRulesAllGoToThePickerInOrder() {
-        let route = LinkRouting.route([first, second], rules: [], source: source, bypassRules: false)
+        let route = LinkRouting.route([first, second], rules: [], sourceBundleID: nil, windowTitle: { nil }, bypassRules: false)
 
         XCTAssertEqual(route.pickerURLs, [first, second])
     }
 
     func testEachLinkInOneEventIsCheckedAgainstTheRules() {
-        let route = LinkRouting.route([first, second], rules: [acmeRule], source: source, bypassRules: false)
+        let route = LinkRouting.route([first, second], rules: [acmeRule], sourceBundleID: nil, windowTitle: { nil }, bypassRules: false)
 
         XCTAssertEqual(route.ruleOpens, [LinkRouting.RuleOpen(url: second, rule: acmeRule)])
         XCTAssertEqual(route.pickerURLs, [first])
     }
 
     func testHoldingCommandSendsEveryLinkToThePicker() {
-        let route = LinkRouting.route([first, second], rules: [acmeRule], source: source, bypassRules: true)
+        let route = LinkRouting.route([first, second], rules: [acmeRule], sourceBundleID: nil, windowTitle: { nil }, bypassRules: true)
 
         XCTAssertEqual(route.ruleOpens, [])
         XCTAssertEqual(route.pickerURLs, [first, second])
     }
 
     func testLinkyardOpenLinksAreUnwrappedEvenAmongSeveralLinks() {
-        let route = LinkRouting.route([first, wrapped(second)], rules: [acmeRule], source: source, bypassRules: false)
+        let route = LinkRouting.route([first, wrapped(second)], rules: [acmeRule], sourceBundleID: nil, windowTitle: { nil }, bypassRules: false)
 
         XCTAssertEqual(route.ruleOpens, [LinkRouting.RuleOpen(url: second, rule: acmeRule)])
         XCTAssertEqual(route.pickerURLs, [first])
@@ -267,7 +266,7 @@ final class LinkRoutingTests: XCTestCase {
     func testALinkyardOpenLinkThatCannotBeReadIsDropped() {
         let broken = URL(string: "linkyard://open?url=%%%")!
 
-        let route = LinkRouting.route([broken, first], rules: [], source: source, bypassRules: false)
+        let route = LinkRouting.route([broken, first], rules: [], sourceBundleID: nil, windowTitle: { nil }, bypassRules: false)
 
         XCTAssertEqual(route.ruleOpens, [])
         XCTAssertEqual(route.pickerURLs, [first])
@@ -281,7 +280,7 @@ final class LinkRoutingTests: XCTestCase {
         })
         let titleRule = Rule(regex: ".*", app: zen, sourceWindowTitleRegex: "Northwind")
 
-        _ = LinkRouting.route([first, second], rules: [titleRule], source: source, bypassRules: false)
+        _ = LinkRouting.route([first, second], rules: [titleRule], sourceBundleID: nil, windowTitle: { source.windowTitle }, bypassRules: false)
 
         XCTAssertEqual(titleReads, 1)
     }

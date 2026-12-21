@@ -11,12 +11,12 @@ enum LinkRouting {
         var pickerURLs: [URL] = []
     }
 
-    static func route(_ urls: [URL], rules: [Rule], source: SourceRuleContext, bypassRules: Bool) -> Route {
+    static func route(_ urls: [URL], rules: [Rule], sourceBundleID: String?, windowTitle: () -> String?, bypassRules: Bool) -> Route {
         var route = Route()
 
         for url in urls.compactMap(unwrap) {
             let rule = bypassRules ? nil : rules.first {
-                $0.matches(url.absoluteString, sourceBundleID: source.application?.bundleIdentifier, windowTitle: { source.windowTitle })
+                $0.matches(url.absoluteString, sourceBundleID: sourceBundleID, windowTitle: windowTitle)
             }
 
             if let rule {
