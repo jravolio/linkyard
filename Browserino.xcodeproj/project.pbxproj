@@ -32,6 +32,9 @@
 		986AC6242CECDB5000884C40 /* BrowserinoApplication.swift in Sources */ = {isa = PBXBuildFile; fileRef = 986AC6232CECDB4700884C40 /* BrowserinoApplication.swift */; };
 		986DC8072CFE42E300447DC7 /* RulesTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 986DC8062CFE42E000447DC7 /* RulesTab.swift */; };
 		986DC8092CFE42EB00447DC7 /* Rule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 986DC8082CFE42EA00447DC7 /* Rule.swift */; };
+		98AA10022F0C000100A1B2C3 /* Rewrite.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98AA10012F0C000100A1B2C3 /* Rewrite.swift */; };
+		98AA10042F0C000100A1B2C3 /* EditRewriteForm.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98AA10032F0C000100A1B2C3 /* EditRewriteForm.swift */; };
+		5EED1A7E00000000000000B1 /* LinkRouting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EED1A7E00000000000000F1 /* LinkRouting.swift */; };
 		A1E7EA012F00000000000031 /* BrowserinoImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1E7EA012F00000000000032 /* BrowserinoImport.swift */; };
 		A1E7EA012F00000000000061 /* Permissions.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1E7EA012F00000000000062 /* Permissions.swift */; };
 		A1E7EA012F00000000000071 /* Updates.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1E7EA012F00000000000072 /* Updates.swift */; };
@@ -92,6 +95,9 @@
 		986AC6232CECDB4700884C40 /* BrowserinoApplication.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserinoApplication.swift; sourceTree = "<group>"; };
 		986DC8062CFE42E000447DC7 /* RulesTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RulesTab.swift; sourceTree = "<group>"; };
 		986DC8082CFE42EA00447DC7 /* Rule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Rule.swift; sourceTree = "<group>"; };
+		98AA10012F0C000100A1B2C3 /* Rewrite.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Rewrite.swift; sourceTree = "<group>"; };
+		98AA10032F0C000100A1B2C3 /* EditRewriteForm.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditRewriteForm.swift; sourceTree = "<group>"; };
+		5EED1A7E00000000000000F1 /* LinkRouting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkRouting.swift; sourceTree = "<group>"; };
 		A1E7EA012F00000000000032 /* BrowserinoImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserinoImport.swift; sourceTree = "<group>"; };
 		A1E7EA012F00000000000062 /* Permissions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Permissions.swift; sourceTree = "<group>"; };
 		A1E7EA012F00000000000072 /* Updates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Updates.swift; sourceTree = "<group>"; };
@@ -221,6 +227,8 @@
 			children = (
 				AA00010A2F0C700100FC6D37 /* ChromeProfile.swift */,
 				986DC8082CFE42EA00447DC7 /* Rule.swift */,
+				98AA10012F0C000100A1B2C3 /* Rewrite.swift */,
+				5EED1A7E00000000000000F1 /* LinkRouting.swift */,
 				A1E7EA012F00000000000032 /* BrowserinoImport.swift */,
 				A1E7EA012F00000000000062 /* Permissions.swift */,
 				A1E7EA012F00000000000072 /* Updates.swift */,
@@ -247,6 +255,7 @@
 			isa = PBXGroup;
 			children = (
 				986DC80B2CFE447200447DC7 /* EditRuleForm.swift */,
+				98AA10032F0C000100A1B2C3 /* EditRewriteForm.swift */,
 				986DC8062CFE42E000447DC7 /* RulesTab.swift */,
 				989B17F42C16FC690039441B /* ShortcutButton.swift */,
 				9830F0BA2C11DE8F00D69C88 /* PreferencesView.swift */,
@@ -397,6 +406,9 @@
 				986DC80C2CFE447600447DC7 /* EditRuleForm.swift in Sources */,
 				989B17F32C16FC550039441B /* BrowsersTab.swift in Sources */,
 				986DC8092CFE42EB00447DC7 /* Rule.swift in Sources */,
+				98AA10022F0C000100A1B2C3 /* Rewrite.swift in Sources */,
+				98AA10042F0C000100A1B2C3 /* EditRewriteForm.swift in Sources */,
+				5EED1A7E00000000000000B1 /* LinkRouting.swift in Sources */,
 				A1E7EA012F00000000000031 /* BrowserinoImport.swift in Sources */,
 				A1E7EA012F00000000000061 /* Permissions.swift in Sources */,
 				A1E7EA012F00000000000063 /* PermissionsTab.swift in Sources */,
