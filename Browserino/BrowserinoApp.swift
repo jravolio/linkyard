@@ -14,7 +14,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var selectorWindow: BrowserinoWindow?
     /// Built at launch and kept between links: building the picker's views was most of the time it took to appear.
     private var promptView: NSHostingView<PromptView>?
-    private var promptOpenCount = 0
+    private var pickerLinks = PickerLinks()
+    private var pickerTopLeft: NSPoint?
     private var preferencesWindow: NSWindow?
     private var lastSourceApplication: SourceApplicationSnapshot?
     
@@ -56,7 +57,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // A link that launched the app has already built the picker.
         DispatchQueue.main.async {
             if self.promptView == nil {
-                _ = self.preparePicker(urls: []).fittingSize
+                _ = self.preparePicker().fittingSize
                 DispatchQueue.global(qos: .utility).async {
                     malloc_zone_pressure_relief(nil, 0)
                 }
@@ -207,52 +208,23 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         preferencesWindow!.orderFrontRegardless()
     }
     
-    static func unwrappedURLs(_ urls: [URL]) -> [URL]? {
-        let unwrapped = urls.compactMap { url -> URL? in
-            guard url.scheme?.lowercased() == "linkyard", url.host?.lowercased() == "open" else {
-                return url
-            }
-
-            guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-                  let encodedUrl = components.queryItems?.first(where: { $0.name == "url" })?.value,
-                  let decodedData = Data(base64Encoded: encodedUrl),
-                  let decodedUrlString = String(data: decodedData, encoding: .utf8),
-                  let decodedUrl = URL(string: decodedUrlString),
-                  ["http", "https"].contains(decodedUrl.scheme?.lowercased()) else {
-                return nil
-            }
-
-            return decodedUrl
-        }
-
-        return unwrapped.isEmpty ? nil : unwrapped
-    }
-
     func application(_ application: NSApplication, open urls: [URL]) {
-        guard let processedUrls = Self.unwrappedURLs(urls) else {
-            return
+        let source = SourceRuleContext(application: lastSourceApplication)
+        let route = LinkRouting.route(
+            urls,
+            rules: rules,
+            sourceBundleID: source.application?.bundleIdentifier,
+            windowTitle: { source.windowTitle },
+            bypassRules: isCommandKeyPressed()
+        )
+
+        for open in route.ruleOpens {
+            BrowserUtil.openURL(open.urls, app: open.rule.app, isIncognito: false, profileDirectory: open.rule.profileDirectory)
         }
 
-        let sourceContext = SourceRuleContext(application: lastSourceApplication)
-        let shouldBypassRules = isCommandKeyPressed()
-
-        if processedUrls.count == 1 && !shouldBypassRules {
-            let urlString = processedUrls.first!.absoluteString
-
-            for rule in rules {
-                if rule.matches(urlString, sourceBundleID: sourceContext.application?.bundleIdentifier, windowTitle: { sourceContext.windowTitle }) {
-                    BrowserUtil.openURL(
-                        processedUrls,
-                        app: rule.app,
-                        isIncognito: false,
-                        profileDirectory: rule.profileDirectory
-                    )
-                    return
-                }
-            }
+        if !route.pickerURLs.isEmpty {
+            showPicker(urls: route.pickerURLs, isPreview: false)
         }
-        
-        showPicker(urls: processedUrls, isPreview: false)
     }
 
     /// Opens the picker with a sample link, without rules, so Settings can preview the animation.
@@ -262,34 +234,40 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func showPicker(urls: [URL], isPreview: Bool) {
         let animation = pickerAnimation.resolved
-        let promptView = preparePicker(urls: urls, isPreview: isPreview, showsGlow: animation == .glow && selectorWindow?.isVisible != true)
+        let wasOpen = selectorWindow?.isVisible == true
+        let joined = pickerLinks.receive(urls, isPreview: isPreview, pickerIsOpen: wasOpen)
+        let promptView = preparePicker(showsGlow: joined ? self.promptView?.rootView.showsGlow == true : animation == .glow && !wasOpen)
         selectorWindow!.setFrame(NSRect(origin: selectorWindow!.frame.origin, size: promptView.fittingSize), display: false)
-
-        let pointer = NSEvent.mouseLocation
-        let screen = Self.pickerArea(
-            at: pointer,
-            screens: NSScreen.screens.map { ($0.frame, $0.visibleFrame) },
-            mainVisibleFrame: NSScreen.main?.visibleFrame
-        ) ?? selectorWindow!.frame
         let size = selectorWindow!.frame.size
+        let pointer = NSEvent.mouseLocation
 
-        selectorWindow?.setFrameOrigin(
-            centerOnScreen
-                ? NSPoint(x: screen.midX - size.width / 2, y: screen.midY - size.height / 2)
-                : NSPoint(
-                    x: clamp(
-                        min: screen.minX + 20,
-                        max: screen.maxX - size.width - 20,
-                        value: pointer.x - size.width / 2
-                    ),
-                    y: clamp(
-                        min: screen.minY + 20,
-                        max: screen.maxY - size.height - 20,
-                        value: pointer.y - (size.height - 30)
+        if joined, let pickerTopLeft {
+            selectorWindow!.setFrameOrigin(NSPoint(x: pickerTopLeft.x, y: pickerTopLeft.y - size.height))
+        } else {
+            let screen = Self.pickerArea(
+                at: pointer,
+                screens: NSScreen.screens.map { ($0.frame, $0.visibleFrame) },
+                mainVisibleFrame: NSScreen.main?.visibleFrame
+            ) ?? selectorWindow!.frame
+            selectorWindow?.setFrameOrigin(
+                centerOnScreen
+                    ? NSPoint(x: screen.midX - size.width / 2, y: screen.midY - size.height / 2)
+                    : NSPoint(
+                        x: clamp(
+                            min: screen.minX + 20,
+                            max: screen.maxX - size.width - 20,
+                            value: pointer.x - size.width / 2
+                        ),
+                        y: clamp(
+                            min: screen.minY + 20,
+                            max: screen.maxY - size.height - 20,
+                            value: pointer.y - (size.height - 30)
+                        )
                     )
-                )
-        )
-        
+            )
+        }
+        pickerTopLeft = NSPoint(x: selectorWindow!.frame.minX, y: selectorWindow!.frame.maxY)
+
         NSApplication.shared.activate(ignoringOtherApps: true)
         selectorWindow!.deactivateDelay()
         
@@ -298,9 +276,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         CATransaction.flush()
     }
 
-    private func preparePicker(urls: [URL], isPreview: Bool = false, showsGlow: Bool = false) -> NSHostingView<PromptView> {
-        promptOpenCount += 1
-        let rootView = PromptView(urls: urls, openID: promptOpenCount, showsGlow: showsGlow) { [weak self] open in
+    private func preparePicker(showsGlow: Bool = false) -> NSHostingView<PromptView> {
+        let isPreview = pickerLinks.isPreview
+        let rootView = PromptView(urls: pickerLinks.urls, openID: pickerLinks.openID, showsGlow: showsGlow) { [weak self] open in
             // Closed first: the browser takes a moment to come forward, and Arc's AppleScript blocks the main thread.
             self?.selectorWindow?.close()
             CATransaction.flush()
