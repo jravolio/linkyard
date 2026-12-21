@@ -33,6 +33,7 @@ struct RuleForm: View {
     @AppStorage("heliumProfilesEnabled") private var heliumProfilesEnabled: Bool = true
     @AppStorage("shortcuts") private var shortcuts: [String: String] = [:]
     @AppStorage("browsers") private var browsers: [URL] = []
+    @AppStorage("hiddenBrowsers") private var hiddenBrowsers: [URL] = []
 
     @State private var openWithPresented = false
     @State private var sourceAppPresented = false
@@ -86,7 +87,7 @@ struct RuleForm: View {
     }
 
     private var targetOptions: [RuleTargetOption] {
-        browsers.flatMap { browser -> [RuleTargetOption] in
+        BrowserUtil.firstCopyOfEachBrowser(browsers, hidden: hiddenBrowsers).flatMap { browser -> [RuleTargetOption] in
             guard let bundle = Bundle(url: browser) else {
                 return []
             }
@@ -139,7 +140,7 @@ struct RuleForm: View {
         let bundleID = Bundle(url: url)?.bundleIdentifier ?? ""
         let normalizedProfileDirectory = normalizedProfileDirectory(profileDirectory, bundleID: bundleID)
         return targetOptions.first {
-            $0.appURL == url && $0.profileDirectory == normalizedProfileDirectory
+            Bundle(url: $0.appURL)?.bundleIdentifier == bundleID && $0.profileDirectory == normalizedProfileDirectory
         }
     }
 
@@ -181,15 +182,25 @@ struct RuleForm: View {
             Rule(
                 regex: regex,
                 app: url,
-                profileDirectory: selectedAppProfiles.isEmpty
-                    ? nil
-                    : normalizedProfileDirectory(profileDirectory, bundleID: bundleID ?? ""),
+                profileDirectory: Self.profileDirectoryToSave(
+                    normalizedProfileDirectory(profileDirectory, bundleID: bundleID ?? ""),
+                    app: url,
+                    appHasProfiles: !selectedAppProfiles.isEmpty
+                ),
                 sourceApp: sourceApp,
                 sourceWindowTitleRegex: trimmedSourceWindowTitleRegex.isEmpty
                     ? nil
                     : trimmedSourceWindowTitleRegex
             )
         )
+    }
+
+    static func profileDirectoryToSave(_ profileDirectory: String?, app: URL, appHasProfiles: Bool) -> String? {
+        guard app.isInstalledApp else {
+            return profileDirectory
+        }
+
+        return appHasProfiles ? profileDirectory : nil
     }
 
     private func normalizedProfileDirectory(_ value: String?, bundleID: String) -> String? {

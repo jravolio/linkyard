@@ -32,6 +32,7 @@
 		986AC6242CECDB5000884C40 /* BrowserinoApplication.swift in Sources */ = {isa = PBXBuildFile; fileRef = 986AC6232CECDB4700884C40 /* BrowserinoApplication.swift */; };
 		986DC8072CFE42E300447DC7 /* RulesTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 986DC8062CFE42E000447DC7 /* RulesTab.swift */; };
 		986DC8092CFE42EB00447DC7 /* Rule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 986DC8082CFE42EA00447DC7 /* Rule.swift */; };
+		5EED1A7E00000000000000B1 /* LinkRouting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EED1A7E00000000000000F1 /* LinkRouting.swift */; };
 		A1E7EA012F00000000000031 /* BrowserinoImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1E7EA012F00000000000032 /* BrowserinoImport.swift */; };
 		5E771F1E0000000000000001 /* SettingsFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E771F1E0000000000000002 /* SettingsFile.swift */; };
 		A1E7EA012F00000000000061 /* Permissions.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1E7EA012F00000000000062 /* Permissions.swift */; };
@@ -92,6 +93,7 @@
 		986AC6232CECDB4700884C40 /* BrowserinoApplication.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserinoApplication.swift; sourceTree = "<group>"; };
 		986DC8062CFE42E000447DC7 /* RulesTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RulesTab.swift; sourceTree = "<group>"; };
 		986DC8082CFE42EA00447DC7 /* Rule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Rule.swift; sourceTree = "<group>"; };
+		5EED1A7E00000000000000F1 /* LinkRouting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkRouting.swift; sourceTree = "<group>"; };
 		A1E7EA012F00000000000032 /* BrowserinoImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserinoImport.swift; sourceTree = "<group>"; };
 		5E771F1E0000000000000002 /* SettingsFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsFile.swift; sourceTree = "<group>"; };
 		A1E7EA012F00000000000062 /* Permissions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Permissions.swift; sourceTree = "<group>"; };
@@ -221,6 +223,7 @@
 			children = (
 				AA00010A2F0C700100FC6D37 /* ChromeProfile.swift */,
 				986DC8082CFE42EA00447DC7 /* Rule.swift */,
+				5EED1A7E00000000000000F1 /* LinkRouting.swift */,
 				A1E7EA012F00000000000032 /* BrowserinoImport.swift */,
 				5E771F1E0000000000000002 /* SettingsFile.swift */,
 				A1E7EA012F00000000000062 /* Permissions.swift */,
@@ -397,6 +400,7 @@
 				986DC80C2CFE447600447DC7 /* EditRuleForm.swift in Sources */,
 				989B17F32C16FC550039441B /* BrowsersTab.swift in Sources */,
 				986DC8092CFE42EB00447DC7 /* Rule.swift in Sources */,
+				5EED1A7E00000000000000B1 /* LinkRouting.swift in Sources */,
 				A1E7EA012F00000000000031 /* BrowserinoImport.swift in Sources */,
 				5E771F1E0000000000000001 /* SettingsFile.swift in Sources */,
 				A1E7EA012F00000000000061 /* Permissions.swift in Sources */,

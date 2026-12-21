@@ -150,6 +150,7 @@ private struct SettingsSidebar: View {
     let open: (SettingsSearchItem) -> Void
 
     @AppStorage("browsers") private var browsers: [URL] = []
+    @AppStorage("hiddenBrowsers") private var hiddenBrowsers: [URL] = []
     @AppStorage("rules") private var rules: [Rule] = []
     @AppStorage("apps") private var apps: [App] = []
     @AppStorage("chromeProfiles") private var chromeProfiles: [ChromeProfile] = []
@@ -163,6 +164,7 @@ private struct SettingsSidebar: View {
             for: query,
             in: SettingsSearch.index(
                 browsers: browsers,
+                hiddenBrowsers: hiddenBrowsers,
                 profiles: [
                     (ChromiumProfileUtil.chromeSource, chromeProfiles),
                     (ChromiumProfileUtil.arcSource, arcProfiles),

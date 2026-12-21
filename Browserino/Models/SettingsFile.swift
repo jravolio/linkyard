@@ -54,9 +54,16 @@ enum SettingsFile {
         try decoded(Data(contentsOf: url))
     }
 
+    static let importablePrivateArgs: Set<String> = ["--incognito", "--private-window", "-private-window", "--private", "--inprivate"]
+
     static func apply(_ settings: [String: Any], to defaults: UserDefaults) {
         for (key, value) in settings where isSetting(key) {
-            defaults.set(value, forKey: key)
+            if key == "privateArgs" {
+                let privateArgs = (value as? String).flatMap([String: String].init(rawValue:)) ?? [:]
+                defaults.set(privateArgs.filter { importablePrivateArgs.contains($0.value) }.rawValue, forKey: key)
+            } else {
+                defaults.set(value, forKey: key)
+            }
         }
     }
 

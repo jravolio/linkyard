@@ -128,6 +128,18 @@ No. The first time Linkyard starts, it copies your Browserino browsers, profiles
 Window-title rules need Accessibility access. Linkyard keeps it across updates from 1.3.0 on, but macOS turns it off for a build of its own, such as one you build yourself or any version before 1.3.0. Open Settings → Permissions: if Accessibility isn't allowed, click Allow… and switch Linkyard on in System Settings.
 </details>
 
+<details>
+<summary><b>Can Linkyard open everything in one browser and show the picker only when I ask?</b></summary>
+
+Yes. In Settings → Rules, add a rule with the pattern `.*` (it shows as "Any link") that opens your usual browser and profile, and drag it to the bottom so your other rules are checked first. Every link then opens there without the picker. Hold ⌘ while you click a link to get the picker for that one.
+</details>
+
+<details>
+<summary><b>Why do some apps' sign-in windows open in Safari?</b></summary>
+
+Some apps sign you in through a system sign-in window instead of a plain link. macOS shows that window in the default browser only if the browser can finish the sign-in itself and hand the result back to the app. Linkyard passes links on to other browsers, so it can't, and macOS uses Safari for those windows. Links you click still come to Linkyard.
+</details>
+
 ## 🤝 Contributing
 
 Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says what a bug report or a PR needs.

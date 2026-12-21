@@ -85,8 +85,207 @@ final class BrowserLinkTests: XCTestCase {
         XCTAssertEqual(ChromiumProfileUtil.source(for: ChromiumProfileUtil.heliumBundleID)?.kind, .chromium)
     }
 
+    func testALinkWithoutASchemeNeverReachesTheBrowsersCommandLine() {
+        let urls = [URL(string: "--renderer-cmd-prefix=/tmp/x")!, URL(string: "https://example.com")!]
+        XCTAssertEqual(BrowserUtil.launchArguments(["--profile-directory=Default"], urls: urls), ["--profile-directory=Default", "https://example.com"])
+    }
+
     func testAppleScriptStringsEscapeQuotesAndBackslashes() {
         XCTAssertEqual(BrowserUtil.escapeAppleScriptString(#"say "hi" \ bye"#), #"say \"hi\" \\ bye"#)
+    }
+}
+
+final class BrowserScanTests: XCTestCase {
+    private var folder: URL!
+
+    override func setUpWithError() throws {
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        try FileManager.default.removeItem(at: folder)
+    }
+
+    @discardableResult
+    private func makeApp(_ path: String, bundleID: String, schemes: [String] = ["http", "https"], rank: String? = nil) throws -> URL {
+        let app = folder.appendingPathComponent(path, isDirectory: true)
+        let contents = app.appendingPathComponent("Contents", isDirectory: true)
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+
+        var urlType: [String: Any] = ["CFBundleURLSchemes": schemes]
+        urlType["LSHandlerRank"] = rank
+        let info: [String: Any] = [
+            "CFBundleIdentifier": bundleID,
+            "CFBundlePackageType": "APPL",
+            "CFBundleURLTypes": [urlType],
+        ]
+        try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+            .write(to: contents.appendingPathComponent("Info.plist"))
+        return app
+    }
+
+    func testFindsBrowsersAtTheTopOfAFolderAndOneSubfolderDownButNotDeeper() throws {
+        try makeApp("Acme.app", bundleID: "com.example.acme")
+        try makeApp("Web Browsers/Northwind.app", bundleID: "com.example.northwind")
+        try makeApp("Web Browsers/Old/Side Project.app", bundleID: "com.example.side-project")
+
+        let found = BrowserUtil.browsers(in: folder)
+
+        XCTAssertEqual(Set(found.map { $0.pathComponents.suffix(2).joined(separator: "/") }), [
+            "\(folder.lastPathComponent)/Acme.app",
+            "Web Browsers/Northwind.app",
+        ])
+        XCTAssertTrue(found.allSatisfy(\.hasDirectoryPath))
+    }
+
+    func testARescanAddsBrowsersMacOSNeverRegisteredInAFolderOnceEach() throws {
+        try makeApp("Acme.app", bundleID: "com.example.acme")
+        try makeApp("Old Browsers/Acme.app", bundleID: "com.example.acme")
+        try makeApp("Web Browsers/Northwind.app", bundleID: "com.example.northwind")
+
+        let found = BrowserUtil.loadBrowsers(in: [folder.path])
+        let foundIDs = found.compactMap { Bundle(url: $0)?.bundleIdentifier }
+
+        XCTAssertEqual(foundIDs.sorted(), ["com.apple.Safari", "com.example.acme", "com.example.northwind"])
+        let acme = try XCTUnwrap(found.first { Bundle(url: $0)?.bundleIdentifier == "com.example.acme" })
+        XCTAssertEqual(acme.deletingLastPathComponent().lastPathComponent, folder.lastPathComponent)
+    }
+
+    func testAnAppInAHiddenFolderLikeTheTrashIsNotABrowser() throws {
+        try makeApp(".Trash/Acme.app", bundleID: "com.example.acme")
+
+        XCTAssertEqual(BrowserUtil.browsers(in: folder), [])
+    }
+
+    func testAnAppThatOpensNoWebLinksOrRanksItselfNoneForThemIsNotABrowser() throws {
+        try makeApp("Notes.app", bundleID: "com.example.notes", schemes: ["acme-notes"])
+        try makeApp("Player.app", bundleID: "com.example.player", rank: "None")
+
+        XCTAssertEqual(BrowserUtil.browsers(in: folder), [])
+    }
+
+    func testTwoCopiesOfOneBrowserGiveOneEntryAtTheShortestPath() throws {
+        let copy = try makeApp("Old Browsers/Northwind.app", bundleID: "com.example.northwind")
+        let original = try makeApp("Northwind.app", bundleID: "com.example.northwind")
+
+        XCTAssertEqual(BrowserUtil.preferredCopyOfEachBrowser([copy, original], preferredPath: { _ in nil }), [original])
+    }
+
+    func testTheCopyLaunchServicesOpensWinsOverAShorterOne() throws {
+        let short = try makeApp("Acme.app", bundleID: "com.example.acme")
+        let preferred = try makeApp("Browsers/Acme.app", bundleID: "com.example.acme")
+
+        XCTAssertEqual(BrowserUtil.preferredCopyOfEachBrowser([short, preferred], preferredPath: { _ in preferred }), [preferred])
+    }
+
+    func testARescanKeepsTheStoredCopyOverTheOneLaunchServicesOpensAndTheShortestPath() throws {
+        let short = try makeApp("Acme.app", bundleID: "com.example.acme")
+        let stored = try makeApp("Browsers/Acme.app", bundleID: "com.example.acme")
+        let gone = folder.appendingPathComponent("Old/Acme.app", isDirectory: true)
+
+        XCTAssertEqual(BrowserUtil.preferredCopyOfEachBrowser([short, stored], keeping: [stored], preferredPath: { _ in short }), [stored])
+        XCTAssertEqual(BrowserUtil.preferredCopyOfEachBrowser([short, stored], keeping: [gone], preferredPath: { _ in nil }), [short])
+    }
+
+    func testARescanOfAFolderKeepsTheStoredCopyItFindsThere() throws {
+        try makeApp("Acme.app", bundleID: "com.example.acme")
+        try makeApp("Old Browsers/Acme.app", bundleID: "com.example.acme")
+        let stored = try XCTUnwrap(BrowserUtil.browsers(in: folder).first { $0.path.contains("Old Browsers") })
+
+        XCTAssertTrue(BrowserUtil.loadBrowsers(in: [folder.path], keeping: [stored]).contains(stored))
+    }
+
+    func testAnAppInsideAnotherAppIsDropped() throws {
+        let host = try makeApp("Northwind.app", bundleID: "com.example.northwind")
+        let engine = try makeApp("Northwind.app/Contents/Support/Engine.app", bundleID: "com.example.northwind.engine")
+
+        XCTAssertEqual(BrowserUtil.preferredCopyOfEachBrowser([host, engine], preferredPath: { _ in nil }), [host])
+    }
+
+    func testLinkyardAndItsTestCopiesAreLeftOut() throws {
+        let linkyard = try makeApp("Linkyard.app", bundleID: "io.github.jravolio.Linkyard")
+        let testCopy = try makeApp("Copy/Linkyard.app", bundleID: "io.github.jravolio.Linkyard.lane-test")
+        let acme = try makeApp("Acme.app", bundleID: "com.example.acme")
+
+        XCTAssertEqual(BrowserUtil.preferredCopyOfEachBrowser([linkyard, testCopy, acme], preferredPath: { _ in nil }), [acme])
+    }
+
+    func testStoredDuplicatesShowOnlyTheFirstCopyAndNoAppInsideAnother() throws {
+        let acme = try makeApp("Browsers/Acme.app", bundleID: "com.example.acme")
+        let acmeCopy = try makeApp("Acme.app", bundleID: "com.example.acme")
+        let northwind = try makeApp("Northwind.app", bundleID: "com.example.northwind")
+        let engine = try makeApp("Northwind.app/Contents/Support/Engine.app", bundleID: "com.example.northwind.engine")
+        let uninstalled = folder.appendingPathComponent("Gone.app", isDirectory: true)
+
+        XCTAssertEqual(BrowserUtil.firstCopyOfEachBrowser([acme, uninstalled, northwind, acmeCopy, engine]), [acme, northwind])
+    }
+
+    func testAStoredDuplicateIsHiddenOnlyWhenEveryCopyIs() throws {
+        let acme = try makeApp("Browsers/Acme.app", bundleID: "com.example.acme")
+        let acmeCopy = try makeApp("Acme.app", bundleID: "com.example.acme")
+        let northwind = try makeApp("Northwind.app", bundleID: "com.example.northwind")
+
+        XCTAssertEqual(BrowserUtil.firstCopyOfEachBrowser([acme, northwind, acmeCopy], hidden: [acme]), [northwind, acmeCopy])
+        XCTAssertEqual(BrowserUtil.firstCopyOfEachBrowser([acme, northwind, acmeCopy], hidden: [acme, acmeCopy]), [acme, northwind])
+    }
+
+    func testSettingsSearchFindsAStoredDuplicateOnce() throws {
+        let acme = try makeApp("Acme.app", bundleID: "com.example.acme")
+        let acmeCopy = try makeApp("Browsers/Acme.app", bundleID: "com.example.acme")
+
+        let browserIDs = SettingsSearch.index(browsers: [acme, acmeCopy], profiles: [], rules: [], apps: [])
+            .filter { $0.pane == .browsers && $0.detail == "Browser" }
+            .map(\.id)
+
+        XCTAssertEqual(browserIDs, [SettingsItemID.browser(acme)])
+    }
+
+    func testSettingsSearchFindsTheStoredCopyThatIsShown() throws {
+        let acme = try makeApp("Acme.app", bundleID: "com.example.acme")
+        let acmeCopy = try makeApp("Browsers/Acme.app", bundleID: "com.example.acme")
+
+        let browserIDs = SettingsSearch.index(browsers: [acme, acmeCopy], hiddenBrowsers: [acme], profiles: [], rules: [], apps: [])
+            .filter { $0.pane == .browsers && $0.detail == "Browser" }
+            .map(\.id)
+
+        XCTAssertEqual(browserIDs, [SettingsItemID.browser(acmeCopy)])
+    }
+}
+
+final class LinkyardSchemeTests: XCTestCase {
+    private func wrapped(_ target: String) -> URL {
+        URL(string: "linkyard://open?url=\(Data(target.utf8).base64EncodedString())")!
+    }
+
+    private func unwrapped(_ urls: [URL]) -> [URL] {
+        LinkRouting.route(urls, rules: [], sourceBundleID: nil, windowTitle: { nil }, bypassRules: false).pickerURLs
+    }
+
+    func testUnwrapsAWebLink() {
+        for link in ["https://example.com/a?b=c", "HTTP://example.com"] {
+            XCTAssertEqual(unwrapped([wrapped(link)]), [URL(string: link)!])
+        }
+    }
+
+    func testDropsATargetThatIsNotAWebLink() {
+        let links = ["--renderer-cmd-prefix=/tmp/x", "file:///etc/hosts", "javascript:alert(1)"].map(wrapped) +
+            [URL(string: "linkyard://open?url=not-base64!")!, URL(string: "linkyard://open")!]
+        for link in links {
+            XCTAssertEqual(unwrapped([link]), [], link.absoluteString)
+        }
+    }
+
+    func testUnwrapsEveryLinkyardLinkInABatchWhateverItsCase() {
+        let upper = URL(string: wrapped("https://b.com").absoluteString.replacingOccurrences(of: "linkyard://open", with: "LINKYARD://OPEN"))!
+        let batch = [wrapped("https://a.com"), upper, wrapped("--renderer-cmd-prefix=/tmp/x"), URL(string: "https://c.com")!]
+        XCTAssertEqual(unwrapped(batch), ["https://a.com", "https://b.com", "https://c.com"].map { URL(string: $0)! })
+    }
+
+    func testLeavesOtherLinksAlone() {
+        let links = [URL(string: "https://example.com")!, URL(string: "https://example.org")!]
+        XCTAssertEqual(unwrapped(links), links)
+        XCTAssertEqual(unwrapped([links[0]]), [links[0]])
     }
 }
 
@@ -160,6 +359,20 @@ final class PickerLayoutTests: XCTestCase {
         XCTAssertEqual(PickerLayout.resolvedColumn(in: row, columns: columns, preferring: columns[1]), columns[0])
         XCTAssertEqual(PickerLayout.resolvedColumn(in: row, columns: columns, preferring: columns[2]), columns[3])
     }
+
+    func testAnAppIsOfferedOnceAndOnlyWhenEveryLinkIsForIt() {
+        let zoom = App(host: "zoom.us", schemeOverride: "", app: URL(fileURLWithPath: "/Nonexistent/zoom.us.app"))
+        let anyLink = App(host: "", schemeOverride: "", app: URL(fileURLWithPath: "/Nonexistent/Reader.app"))
+        let meeting = URL(string: "https://acme.zoom.us/j/1")!
+        let other = URL(string: "https://zoom.us/j/2")!
+        let page = URL(string: "https://example.com/")!
+
+        XCTAssertEqual(PickerLayout.apps(for: [meeting, other], apps: [zoom, anyLink], browsers: []).map(\.element), [zoom, anyLink])
+        XCTAssertEqual(PickerLayout.apps(for: [meeting, page], apps: [zoom, anyLink], browsers: []).map(\.element), [anyLink])
+        XCTAssertEqual(PickerLayout.apps(for: [], apps: [zoom, anyLink], browsers: []).map(\.element), [])
+        XCTAssertEqual(PickerLayout.apps(for: [meeting], apps: [zoom, anyLink], browsers: [anyLink.app]).map(\.element), [zoom], "a browser is never an app row")
+        XCTAssertEqual(PickerLayout.apps(for: [meeting, page], apps: [zoom, anyLink], browsers: []).map(\.offset), [1], "an app keeps its place in Settings as its row's identity")
+    }
 }
 
 final class RuleMatchingTests: XCTestCase {
@@ -197,6 +410,253 @@ final class RuleMatchingTests: XCTestCase {
 
     func testAnInvalidPatternNeverMatches() {
         XCTAssertFalse(Rule(regex: "(", app: browser).matches("https://example.com", sourceBundleID: nil, windowTitle: { nil }))
+    }
+}
+
+final class UninstalledRuleAppTests: XCTestCase {
+    private let browser = URL(fileURLWithPath: "/Applications/Safari.app")
+    private let uninstalled = URL(fileURLWithPath: "/Applications/Not Installed.app")
+    private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("linkyard-rules-\(UUID().uuidString)")
+
+    override func tearDown() {
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    private func app(_ name: String, bundleID: String? = "com.example.browser") throws -> URL {
+        let app = folder.appendingPathComponent("\(name).app")
+        let executable = app.appendingPathComponent("Contents/MacOS/\(name)")
+        try FileManager.default.createDirectory(at: executable.deletingLastPathComponent(), withIntermediateDirectories: true)
+        var info = ["CFBundleExecutable": name]
+        info["CFBundleIdentifier"] = bundleID
+        try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+            .write(to: app.appendingPathComponent("Contents/Info.plist"))
+        FileManager.default.createFile(atPath: executable.path, contents: Data())
+        return app
+    }
+
+    private func ruleOpening(_ app: URL) -> Rule {
+        Rule(regex: ".*", app: app)
+    }
+
+    private func matchesAnyLink(_ rule: Rule) -> Bool {
+        rule.matches("https://example.com", sourceBundleID: nil, windowTitle: { nil })
+    }
+
+    func testARuleWhoseAppIsGoneHandsTheLinkToTheNextRuleWithoutReadingTheWindowTitle() {
+        var titleReads = 0
+        let readTitle = { () -> String? in
+            titleReads += 1
+            return "Acme - Slack"
+        }
+        let rules = [
+            Rule(regex: ".*", app: uninstalled, sourceWindowTitleRegex: "Acme"),
+            Rule(regex: ".*", app: browser),
+        ]
+
+        XCTAssertFalse(rules[0].matches("https://example.com", sourceBundleID: nil, windowTitle: readTitle))
+        XCTAssertEqual(rules.first { $0.matches("https://example.com", sourceBundleID: nil, windowTitle: readTitle) }, rules[1])
+        XCTAssertEqual(titleReads, 0)
+    }
+
+    func testARuleWhoseAppLeftAnEmptyFolderBehindNeverMatches() throws {
+        let leftover = folder.appendingPathComponent("Leftover.app")
+        try FileManager.default.createDirectory(at: leftover.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+
+        XCTAssertFalse(matchesAnyLink(ruleOpening(leftover)))
+    }
+
+    func testARuleWhoseAppIsDeletedWhileLinkyardRunsNeverMatches() throws {
+        let rule = ruleOpening(try app("Browser"))
+        XCTAssertTrue(matchesAnyLink(rule))
+
+        try FileManager.default.removeItem(at: rule.app)
+
+        XCTAssertFalse(matchesAnyLink(rule))
+    }
+
+    func testARuleWhoseAppContentsAreDeletedWhileLinkyardRunsNeverMatches() throws {
+        let rule = ruleOpening(try app("Browser"))
+        XCTAssertTrue(matchesAnyLink(rule))
+
+        try FileManager.default.removeItem(at: rule.app.appendingPathComponent("Contents"))
+
+        XCTAssertFalse(matchesAnyLink(rule))
+    }
+
+    func testARuleForAnAppWithoutABundleIdentifierStillMatches() throws {
+        XCTAssertTrue(matchesAnyLink(ruleOpening(try app("Launcher", bundleID: nil))))
+    }
+
+    func testARuleForLinksFromAnAppThatIsGoneNeverMatches() {
+        let rule = Rule(regex: ".*", app: browser, sourceApp: uninstalled)
+
+        XCTAssertFalse(rule.matches("https://example.com", sourceBundleID: "com.apple.TextEdit", windowTitle: { nil }))
+        XCTAssertFalse(rule.matches("https://example.com", sourceBundleID: nil, windowTitle: { nil }))
+    }
+
+    func testTheRulesPaneNamesAnAppThatIsGone() {
+        let rule = Rule(regex: ".*", app: uninstalled, profileDirectory: "Profile 1", sourceApp: uninstalled)
+
+        XCTAssertEqual(rule.summary(profiles: [:]), "Opens in Not Installed · Profile 1, from Not Installed")
+    }
+
+    func testSavingARuleWhoseBrowserIsGoneKeepsItsProfile() {
+        XCTAssertEqual(RuleForm.profileDirectoryToSave("Work", app: uninstalled, appHasProfiles: false), "Work")
+    }
+
+    func testSavingARuleWhoseBrowserIsDeletedWhileLinkyardRunsKeepsItsProfile() throws {
+        let deleted = try app("Browser")
+        XCTAssertNotNil(Bundle(url: deleted))
+        try FileManager.default.removeItem(at: deleted)
+
+        XCTAssertEqual(RuleForm.profileDirectoryToSave("Work", app: deleted, appHasProfiles: false), "Work")
+    }
+
+    func testSavingARuleForAnInstalledBrowserKeepsTheProfileOnlyWhenItHasProfiles() {
+        XCTAssertEqual(RuleForm.profileDirectoryToSave("Work", app: browser, appHasProfiles: true), "Work")
+        XCTAssertNil(RuleForm.profileDirectoryToSave("Work", app: browser, appHasProfiles: false))
+    }
+}
+
+final class LinkRoutingTests: XCTestCase {
+    private let browser = URL(fileURLWithPath: "/Applications/Safari.app")
+    private let first = URL(string: "https://example.com/a")!
+    private let second = URL(string: "https://example.org/b")!
+    private var acmeRule: Rule { Rule(regex: "example\\.org/", app: browser, profileDirectory: "Work") }
+
+    private func wrapped(_ url: URL) -> URL {
+        URL(string: "linkyard://open?url=\(Data(url.absoluteString.utf8).base64EncodedString())")!
+    }
+
+    func testOneLinkARuleMatchesOpensWithThatRule() {
+        let route = LinkRouting.route([second], rules: [acmeRule], sourceBundleID: nil, windowTitle: { nil }, bypassRules: false)
+
+        XCTAssertEqual(route.ruleOpens, [LinkRouting.RuleOpen(rule: acmeRule, urls: [second])])
+        XCTAssertEqual(route.pickerURLs, [])
+    }
+
+    func testOneLinkNoRuleMatchesGoesToThePicker() {
+        let route = LinkRouting.route([first], rules: [acmeRule], sourceBundleID: nil, windowTitle: { nil }, bypassRules: false)
+
+        XCTAssertEqual(route.ruleOpens, [])
+        XCTAssertEqual(route.pickerURLs, [first])
+    }
+
+    func testSeveralLinksWithoutRulesAllGoToThePickerInOrder() {
+        let route = LinkRouting.route([first, second], rules: [], sourceBundleID: nil, windowTitle: { nil }, bypassRules: false)
+
+        XCTAssertEqual(route.pickerURLs, [first, second])
+    }
+
+    func testEachLinkInOneEventIsCheckedAgainstTheRules() {
+        let route = LinkRouting.route([first, second], rules: [acmeRule], sourceBundleID: nil, windowTitle: { nil }, bypassRules: false)
+
+        XCTAssertEqual(route.ruleOpens, [LinkRouting.RuleOpen(rule: acmeRule, urls: [second])])
+        XCTAssertEqual(route.pickerURLs, [first])
+    }
+
+    func testLinksForTheSameRuleOpenInOneGo() {
+        let third = URL(string: "https://example.org/c")!
+
+        let route = LinkRouting.route([second, first, third], rules: [acmeRule], sourceBundleID: nil, windowTitle: { nil }, bypassRules: false)
+
+        XCTAssertEqual(route.ruleOpens, [LinkRouting.RuleOpen(rule: acmeRule, urls: [second, third])], "one browser launch or script for both example.org links")
+        XCTAssertEqual(route.pickerURLs, [first])
+    }
+
+    func testHoldingCommandSendsEveryLinkToThePicker() {
+        let route = LinkRouting.route([first, second], rules: [acmeRule], sourceBundleID: nil, windowTitle: { nil }, bypassRules: true)
+
+        XCTAssertEqual(route.ruleOpens, [])
+        XCTAssertEqual(route.pickerURLs, [first, second])
+    }
+
+    func testLinkyardOpenLinksAreUnwrappedEvenAmongSeveralLinks() {
+        let route = LinkRouting.route([first, wrapped(second)], rules: [acmeRule], sourceBundleID: nil, windowTitle: { nil }, bypassRules: false)
+
+        XCTAssertEqual(route.ruleOpens, [LinkRouting.RuleOpen(rule: acmeRule, urls: [second])])
+        XCTAssertEqual(route.pickerURLs, [first])
+    }
+
+    func testALinkyardOpenLinkThatCannotBeReadIsDropped() {
+        let broken = URL(string: "linkyard://open?url=%%%")!
+
+        let route = LinkRouting.route([broken, first], rules: [], sourceBundleID: nil, windowTitle: { nil }, bypassRules: false)
+
+        XCTAssertEqual(route.ruleOpens, [])
+        XCTAssertEqual(route.pickerURLs, [first])
+    }
+
+    func testTheWindowTitleIsReadOnceForTheWholeEvent() {
+        var titleReads = 0
+        let source = SourceRuleContext(application: SourceApplicationSnapshot(application: .current), readTitle: { _ in
+            titleReads += 1
+            return "Acme - Slack"
+        })
+        let titleRule = Rule(regex: ".*", app: browser, sourceWindowTitleRegex: "Northwind")
+
+        _ = LinkRouting.route([first, second], rules: [titleRule], sourceBundleID: nil, windowTitle: { source.windowTitle }, bypassRules: false)
+
+        XCTAssertEqual(titleReads, 1)
+    }
+}
+
+final class PickerLinksTests: XCTestCase {
+    private let first = URL(string: "https://example.com/a")!
+    private let second = URL(string: "https://example.org/b")!
+    private let preview = URL(string: "https://github.com/jravolio/linkyard")!
+
+    func testLinksThatArriveWhileThePickerIsOpenJoinTheOnesItHolds() {
+        var links = PickerLinks()
+        XCTAssertFalse(links.receive([first], isPreview: false, pickerIsOpen: false))
+        let openID = links.openID
+
+        XCTAssertTrue(links.receive([second], isPreview: false, pickerIsOpen: true))
+
+        XCTAssertEqual(links.urls, [first, second])
+        XCTAssertEqual(links.openID, openID, "the same openID keeps the selection and doesn't replay the entrance")
+    }
+
+    func testALinkThePickerAlreadyHoldsIsNotAddedTwice() {
+        var links = PickerLinks()
+        links.receive([first], isPreview: false, pickerIsOpen: false)
+
+        links.receive([first, second], isPreview: false, pickerIsOpen: true)
+
+        XCTAssertEqual(links.urls, [first, second])
+    }
+
+    func testALinkSentTwiceInOneEventIsHeldOnce() {
+        var links = PickerLinks()
+
+        links.receive([first, first], isPreview: false, pickerIsOpen: false)
+        XCTAssertEqual(links.urls, [first])
+
+        links.receive([second, second], isPreview: false, pickerIsOpen: true)
+        XCTAssertEqual(links.urls, [first, second])
+    }
+
+    func testAClosedPickerStartsOverWithTheNewLinks() {
+        var links = PickerLinks()
+        links.receive([first], isPreview: false, pickerIsOpen: false)
+        let openID = links.openID
+
+        XCTAssertFalse(links.receive([second], isPreview: false, pickerIsOpen: false))
+
+        XCTAssertEqual(links.urls, [second])
+        XCTAssertNotEqual(links.openID, openID)
+    }
+
+    func testRealLinksReplaceSettingsPreview() {
+        var links = PickerLinks()
+        links.receive([preview], isPreview: true, pickerIsOpen: false)
+        let openID = links.openID
+
+        XCTAssertFalse(links.receive([first], isPreview: false, pickerIsOpen: true))
+
+        XCTAssertEqual(links.urls, [first])
+        XCTAssertFalse(links.isPreview)
+        XCTAssertNotEqual(links.openID, openID)
     }
 }
 
@@ -838,6 +1298,37 @@ final class SettingsBackupTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: registered), "Acme")
         XCTAssertEqual(Set(settings.keys), ["rules"])
         XCTAssertNoThrow(try SettingsFile.encoded(settings))
+    }
+
+    func testAnImportOnlyWritesWhatAnExportHolds() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        SettingsFile.apply([
+            "rules": "[]",
+            "SUEnableAutomaticChecks": false,
+            "SUFeedURL": "https://example.com/appcast.xml",
+            "NSQuitAlwaysKeepsWindows": true,
+            "AppleLanguages": ["fr"],
+        ], to: defaults)
+
+        XCTAssertEqual(defaults.persistentDomain(forName: suite) as? [String: String], ["rules": "[]"])
+    }
+
+    func testAnImportKeepsOnlyKnownPrivateWindowFlags() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let imported = ["com.google.Chrome": "--incognito", "org.mozilla.firefox": "-private-window", "com.brave.Browser": "--renderer-cmd-prefix=/tmp/x"]
+        SettingsFile.apply(["privateArgs": imported.rawValue], to: defaults)
+
+        let stored = try XCTUnwrap(defaults.string(forKey: "privateArgs").flatMap([String: String].init(rawValue:)))
+        XCTAssertEqual(stored, ["com.google.Chrome": "--incognito", "org.mozilla.firefox": "-private-window"])
+    }
+
+    func testTheSettingsFolderKeepsOnlyKnownPrivateWindowFlagsToo() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let shared = ["com.google.Chrome": "--incognito", "com.brave.Browser": "--renderer-cmd-prefix=/tmp/x"]
+        SettingsFile.replace(with: ["privateArgs": shared.rawValue], in: defaults, domain: suite)
+
+        let stored = try XCTUnwrap(defaults.string(forKey: "privateArgs").flatMap([String: String].init(rawValue:)))
+        XCTAssertEqual(stored, ["com.google.Chrome": "--incognito"])
     }
 
     func testAResetKeepsTheUpdateChoiceAndThisMacsAccessibilityPrompt() throws {
