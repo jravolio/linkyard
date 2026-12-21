@@ -6,13 +6,12 @@ Linkyard is a modified version of [Browserino](https://github.com/AlexStrNik/Bro
 
 ### Added
 - A Prism picker effect, after the animation OpenBot plays when you restart it to update: a rainbow ring spreads from the pointer, reveals the picker behind it and bends it like glass as it passes.
+- Rewrites in Settings → Rules change a link before your rules see it: a regular expression and a replacement that can use what it matched (`$1`, `$2`), with a field to try a link before you save. A link rewritten to another scheme opens in the app for it, so a Slack web link can open in the Slack app (see the FAQ in the README); when no app opens that scheme, the link goes on as it was. Holding ⌘ while clicking a link skips rewrites as well as rules.
 - Settings → General → **Keep settings in a folder**: choose a folder, such as one in iCloud Drive or Dropbox, and Linkyard keeps `linkyard-settings.json` there up to date and picks up the changes another Mac makes to it, so your Macs share browsers, profiles, rules, apps and shortcuts. A folder that already has the file loads it. The file has the same shape as an exported one. Profile logos and the list of Arc spaces stay on each Mac.
 
 ### Changed
 - Export, Reset and the settings folder leave out whether Linkyard has asked for Accessibility on this Mac, so a Mac that gets your settings from another one still asks for it.
 - Export writes only Linkyard's own settings, with its keys sorted. It used to pick up a few macOS settings, such as key repeat, which Import then set for Linkyard alone.
-
-### Changed
 - Releases run with macOS's hardened runtime, so another app can't start Linkyard with its own code injected (through `DYLD_INSERT_LIBRARIES`) to use Linkyard's Accessibility and Automation permissions.
 
 ### Fixed

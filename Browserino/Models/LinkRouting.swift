@@ -7,14 +7,32 @@ enum LinkRouting {
     }
 
     struct Route {
+        var appURLs: [URL] = []
         var ruleOpens: [RuleOpen] = []
         var pickerURLs: [URL] = []
     }
 
-    static func route(_ urls: [URL], rules: [Rule], sourceBundleID: String?, windowTitle: () -> String?, bypassRules: Bool) -> Route {
+    static func route(
+        _ urls: [URL],
+        rewrites: [Rewrite] = [],
+        hasApp: (URL) -> Bool = { _ in false },
+        rules: [Rule],
+        sourceBundleID: String?,
+        windowTitle: () -> String?,
+        bypassRules: Bool
+    ) -> Route {
         var route = Route()
 
-        for url in urls.compactMap(unwrap) {
+        for unwrapped in urls.compactMap(unwrap) {
+            let url: URL
+            switch bypassRules ? .link(unwrapped) : rewrites.destination(of: unwrapped, hasApp: hasApp) {
+            case .app(let appURL):
+                route.appURLs.append(appURL)
+                continue
+            case .link(let link):
+                url = link
+            }
+
             let rule = bypassRules ? nil : rules.first {
                 $0.matches(url.absoluteString, sourceBundleID: sourceBundleID, windowTitle: windowTitle)
             }

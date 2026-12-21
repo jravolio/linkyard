@@ -36,7 +36,7 @@ Linkyard is a tiny link router for macOS. Make it your default browser, and ever
 - 🖼️ **A logo per profile**: give each profile its company's logo; the picker draws it with a small badge of the browser it opens in.
 - 🚦 **Rules**: match a link by URL pattern, by the app it was clicked in, or by that app's window title (handy for telling Slack workspaces apart), and send it to a browser and profile without asking.
 - 📱 **Apps**: open links for certain sites straight in their Mac app.
-- ⌨️ **Keyboard first**: ↑↓ picks the identity, ←→ the browser, ↵ opens, ⇧↵ opens a private window, ⌥⌘C copies the link, Esc closes. Hold ⌘ while clicking a link to skip your rules.
+- ⌨️ **Keyboard first**: ↑↓ picks the identity, ←→ the browser, ↵ opens, ⇧↵ opens a private window, ⌥⌘C copies the link, Esc closes. Hold ⌘ while clicking a link to skip your rewrites and rules.
 - 🎯 **Opens where you look**: at the cursor or in the center of the screen, instantly or with an animation you can preview: Fade, Rise, Zoom, a Dia-style Glow, or one of eight effects, from a burn in reverse to a hologram scan or OpenBot's rainbow ring.
 - 🔎 **Searchable Settings**: find any setting, browser, profile, rule or app from the sidebar search.
 - ☁️ **Settings in a folder**: keep your settings in iCloud Drive, Dropbox or any folder you sync, and every Mac running Linkyard stays in step (Settings → General). Profile logos and the list of Arc spaces aren't in the file; each Mac keeps its own.
@@ -53,7 +53,7 @@ Linkyard is a tiny link router for macOS. Make it your default browser, and ever
 <table>
   <tr>
     <td width="50%" align="center"><img src="docs/assets/screenshots/settings-profiles.png" alt="Settings, Profiles: Dia profiles and Zen containers with their logos"><br><sub>Profiles, each with its own logo</sub></td>
-    <td width="50%" align="center"><img src="docs/assets/screenshots/settings-rules.png" alt="Settings, Rules: links from Slack, Teams and Telegram sent to Dia, and GitHub links sent to Zen"><br><sub>Rules by link, source app or Slack workspace</sub></td>
+    <td width="50%" align="center"><img src="docs/assets/screenshots/settings-rules.png" alt="Settings, Rules: a rewrite that sends Slack web links to the Slack app, links from Slack, Teams and Telegram sent to Dia, and GitHub links sent to Zen"><br><sub>Rules by link, source app or Slack workspace</sub></td>
   </tr>
 </table>
 
@@ -126,6 +126,17 @@ No. The first time Linkyard starts, it copies your Browserino browsers, profiles
 <summary><b>A rule for my Slack workspace doesn't match.</b></summary>
 
 Window-title rules need Accessibility access. Linkyard keeps it across updates from 1.3.0 on, but macOS turns it off for a build of its own, such as one you build yourself or any version before 1.3.0. Open Settings → Permissions: if Accessibility isn't allowed, click Allow… and switch Linkyard on in System Settings.
+</details>
+
+<details>
+<summary><b>Can Slack links open in the Slack app?</b></summary>
+
+Yes, with a rewrite. A Slack web link like `https://app.slack.com/client/T123/C456` opens in a browser, but Slack's [deep links](https://docs.slack.dev/interactivity/deep-linking) open the app. In Settings → Rules, add a rewrite:
+
+- Pattern: `^https://app\.slack\.com/client/(T\w+)/(C\w+).*`
+- Replacement: `slack://channel?team=$1&id=$2`
+
+Rewrites run before your rules, and a link rewritten to another scheme, like `slack://`, opens in the app for that scheme. The same works for any app with links of its own.
 </details>
 
 <details>

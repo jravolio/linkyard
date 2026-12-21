@@ -20,6 +20,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var lastSourceApplication: SourceApplicationSnapshot?
     
     @AppStorage("rules") private var rules: [Rule] = []
+    @AppStorage("rewrites") private var rewrites: [Rewrite] = []
     @AppStorage("showInMenuBar") private var showInMenuBar: Bool = true
     @AppStorage("prompt_centerOnScreen") private var centerOnScreen: Bool = false
     @AppStorage("prompt_animation") private var pickerAnimation: PickerAnimation = .none
@@ -30,6 +31,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let updates = Updates()
     var statusBarItem: NSStatusItem!
     
+    init(defaults: UserDefaults = .standard) {
+        _rules = AppStorage(wrappedValue: [], "rules", store: defaults)
+        _rewrites = AppStorage(wrappedValue: [], "rewrites", store: defaults)
+        super.init()
+    }
+
     func applicationDidFinishLaunching(_ aNotification: Notification) {
         // Unit tests run inside the app; skip the setup that changes settings or shows permission prompts.
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else {
@@ -217,14 +224,18 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let source = SourceRuleContext(application: lastSourceApplication)
         let route = LinkRouting.route(
             urls,
+            rewrites: rewrites,
+            hasApp: hasApp(for:),
             rules: rules,
             sourceBundleID: source.application?.bundleIdentifier,
             windowTitle: { source.windowTitle },
             bypassRules: isCommandKeyPressed()
         )
 
-        for open in route.ruleOpens {
-            BrowserUtil.openURL(open.urls, app: open.rule.app, isIncognito: false, profileDirectory: open.rule.profileDirectory)
+        route.appURLs.forEach(openInDefaultApp)
+
+        for ruleOpen in route.ruleOpens {
+            open(ruleOpen.urls, with: ruleOpen.rule)
         }
 
         if !route.pickerURLs.isEmpty {
@@ -232,12 +243,24 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    func open(_ urls: [URL], with rule: Rule) {
+        BrowserUtil.openURL(urls, app: rule.app, isIncognito: false, profileDirectory: rule.profileDirectory)
+    }
+
+    func openInDefaultApp(_ url: URL) {
+        NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    func hasApp(for url: URL) -> Bool {
+        NSWorkspace.shared.urlForApplication(toOpen: url) != nil
+    }
+
     /// Opens the picker with a sample link, without rules, so Settings can preview the animation.
     private func previewPicker() {
         showPicker(urls: [URL(string: "https://github.com/jravolio/linkyard")!], isPreview: true)
     }
 
-    private func showPicker(urls: [URL], isPreview: Bool) {
+    func showPicker(urls: [URL], isPreview: Bool) {
         let animation = pickerAnimation.resolved
         let wasOpen = selectorWindow?.isVisible == true
         let joined = pickerLinks.receive(urls, isPreview: isPreview, pickerIsOpen: wasOpen)
@@ -309,7 +332,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return view
     }
 
-    private func isCommandKeyPressed() -> Bool {
+    func isCommandKeyPressed() -> Bool {
         NSEvent.modifierFlags
             .intersection(.deviceIndependentFlagsMask)
             .contains(.command)
