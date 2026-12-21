@@ -9,6 +9,7 @@ Linkyard is a modified version of [Browserino](https://github.com/AlexStrNik/Bro
 
 ### Fixed
 - A rule whose browser or app was uninstalled no longer swallows links that match it: Linkyard skips the rule, so the next rule or the picker gets the link.
+- Saving a rule whose browser was uninstalled no longer drops the profile it opens in.
 
 ## 1.3.2 - 2026-10-31
 

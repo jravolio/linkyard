@@ -256,6 +256,20 @@ final class UninstalledRuleAppTests: XCTestCase {
     }
 }
 
+final class RuleFormSaveTests: XCTestCase {
+    func testSavingARuleWhoseBrowserIsGoneKeepsItsProfile() {
+        XCTAssertEqual(RuleForm.profileDirectoryToSave("Work", bundleID: nil, appHasProfiles: false), "Work")
+    }
+
+    func testSavingARuleForABrowserWithoutProfilesDropsTheProfile() {
+        XCTAssertNil(RuleForm.profileDirectoryToSave("Work", bundleID: "com.apple.Safari", appHasProfiles: false))
+    }
+
+    func testSavingARuleForABrowserWithProfilesKeepsTheProfile() {
+        XCTAssertEqual(RuleForm.profileDirectoryToSave("Work", bundleID: ChromiumProfileUtil.chromeBundleID, appHasProfiles: true), "Work")
+    }
+}
+
 final class SourceRuleContextTests: XCTestCase {
     func testReadsTheWindowTitleOfAnySourceAppNotJustSlack() {
         let teams = SourceApplicationSnapshot(application: NSRunningApplication.current)

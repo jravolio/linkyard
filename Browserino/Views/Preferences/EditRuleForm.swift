@@ -181,15 +181,25 @@ struct RuleForm: View {
             Rule(
                 regex: regex,
                 app: url,
-                profileDirectory: selectedAppProfiles.isEmpty
-                    ? nil
-                    : normalizedProfileDirectory(profileDirectory, bundleID: bundleID ?? ""),
+                profileDirectory: Self.profileDirectoryToSave(
+                    normalizedProfileDirectory(profileDirectory, bundleID: bundleID ?? ""),
+                    bundleID: bundleID,
+                    appHasProfiles: !selectedAppProfiles.isEmpty
+                ),
                 sourceApp: sourceApp,
                 sourceWindowTitleRegex: trimmedSourceWindowTitleRegex.isEmpty
                     ? nil
                     : trimmedSourceWindowTitleRegex
             )
         )
+    }
+
+    static func profileDirectoryToSave(_ profileDirectory: String?, bundleID: String?, appHasProfiles: Bool) -> String? {
+        guard bundleID != nil else {
+            return profileDirectory
+        }
+
+        return appHasProfiles ? profileDirectory : nil
     }
 
     private func normalizedProfileDirectory(_ value: String?, bundleID: String) -> String? {
