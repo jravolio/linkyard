@@ -67,14 +67,7 @@ struct PromptView: View {
     private static let maxListHeight: CGFloat = 520
 
     var appsForUrls: [App] {
-        urls.flatMap { url in
-            return apps.filter { app in
-                url.matchesHost(app.host)
-            }
-        }
-        .filter {
-            !browsers.contains($0.app)
-        }
+        PickerLayout.apps(for: urls, apps: apps, browsers: browsers)
     }
 
     var visibleBrowsers: [URL] {
@@ -226,6 +219,45 @@ struct PromptView: View {
             return "Open in \(item.appURL.appDisplayName)"
         }
         return row.cells.count == 1 ? row.iconAppURL.appDisplayName : "\(row.cells.count) browsers"
+    }
+
+    @ViewBuilder
+    private func linkLabel(host: String) -> some View {
+        let hostText = Text(host).font(.system(size: 12, weight: .semibold))
+
+        if urls.count == 1 {
+            hostText
+        } else {
+            switch MoreLinksStyle.current {
+            case .plusCount:
+                HStack(spacing: 4) {
+                    hostText
+                    Text("+\(urls.count - 1)")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+            case .linkCount:
+                Text("\(urls.count) links")
+                    .font(.system(size: 12, weight: .semibold))
+            case .countBadge:
+                HStack(spacing: 5) {
+                    hostText
+                    Text("\(urls.count)")
+                        .font(.system(size: 10, weight: .bold).monospacedDigit())
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(Color.primary.opacity(0.14)))
+                }
+            case .otherHosts:
+                VStack(alignment: .leading, spacing: 1) {
+                    hostText
+                    Text("and \(urls.dropFirst().compactMap { $0.host() }.joined(separator: ", "))")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+        }
     }
 
     @ViewBuilder
@@ -397,30 +429,34 @@ struct PromptView: View {
                     prepareForLink()
                     scrollViewProxy.scrollTo(0, anchor: .top)
                 }
+                .onChange(of: rows.count) { count in
+                    selectedRow = min(selectedRow, max(0, count - 1))
+                }
             }
 
             Divider()
 
             HStack {
                 if let host = urls.first?.host() {
+                    let links = urls.map(\.absoluteString).joined(separator: "\n")
                     Button(action: {
                         let pasteboard = NSPasteboard.general
                         pasteboard.declareTypes([.string], owner: nil)
-                        pasteboard.setString(urls.first?.absoluteString ?? "", forType: .string)
+                        pasteboard.setString(links, forType: .string)
 
                         if closeAfterCopy {
                             NSApplication.shared.keyWindow?.close()
                         }
                     }) {
-                        Text(host)
-                            .font(.system(size: 12, weight: .semibold))
+                        linkLabel(host: host)
                     }
                     .buttonStyle(.plain)
                     .keyboardShortcut(
                         KeyEquivalent("c"),
                         modifiers: alternativeShortcut ? [.command] : [.command, .option]
                     )
-                    .toolTip(urls.first?.absoluteString ?? "")
+                    .toolTip(links)
+                    .accessibilityLabel(urls.count > 1 ? Text("\(urls.count) links, starting with \(host)") : Text(host))
                 }
 
                 Spacer()
@@ -440,6 +476,19 @@ struct PromptView: View {
             }
         }
         .edgesIgnoringSafeArea(.all)
+    }
+}
+
+private enum MoreLinksStyle: String {
+    case plusCount, linkCount, countBadge, otherHosts
+
+    static var current: MoreLinksStyle {
+        #if DEBUG
+        if let style = UserDefaults.standard.string(forKey: "debug_moreLinksStyle").flatMap(MoreLinksStyle.init) {
+            return style
+        }
+        #endif
+        return .plusCount
     }
 }
 
@@ -609,6 +658,16 @@ enum PickerLayout {
             return columns.compactMap { column in
                 row.cells[column]?.shortcutKey?.lowercased().first.map { Shortcut(key: $0, row: index, column: column) }
             }
+        }
+    }
+
+    static func apps(for urls: [URL], apps: [App], browsers: [URL]) -> [App] {
+        guard !urls.isEmpty else {
+            return []
+        }
+
+        return apps.filter { app in
+            !browsers.contains(app.app) && urls.allSatisfy { $0.matchesHost(app.host) }
         }
     }
 

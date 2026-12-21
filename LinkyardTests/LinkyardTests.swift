@@ -159,6 +159,19 @@ final class PickerLayoutTests: XCTestCase {
         XCTAssertEqual(PickerLayout.resolvedColumn(in: row, columns: columns, preferring: columns[1]), columns[0])
         XCTAssertEqual(PickerLayout.resolvedColumn(in: row, columns: columns, preferring: columns[2]), columns[3])
     }
+
+    func testAnAppIsOfferedOnceAndOnlyWhenEveryLinkIsForIt() {
+        let zoom = App(host: "zoom.us", schemeOverride: "", app: URL(fileURLWithPath: "/Nonexistent/zoom.us.app"))
+        let anyLink = App(host: "", schemeOverride: "", app: URL(fileURLWithPath: "/Nonexistent/Reader.app"))
+        let meeting = URL(string: "https://acme.zoom.us/j/1")!
+        let other = URL(string: "https://zoom.us/j/2")!
+        let page = URL(string: "https://example.com/")!
+
+        XCTAssertEqual(PickerLayout.apps(for: [meeting, other], apps: [zoom, anyLink], browsers: []), [zoom, anyLink])
+        XCTAssertEqual(PickerLayout.apps(for: [meeting, page], apps: [zoom, anyLink], browsers: []), [anyLink])
+        XCTAssertEqual(PickerLayout.apps(for: [], apps: [zoom, anyLink], browsers: []), [])
+        XCTAssertEqual(PickerLayout.apps(for: [meeting], apps: [zoom, anyLink], browsers: [anyLink.app]), [zoom], "a browser is never an app row")
+    }
 }
 
 final class RuleMatchingTests: XCTestCase {
@@ -196,6 +209,130 @@ final class RuleMatchingTests: XCTestCase {
 
     func testAnInvalidPatternNeverMatches() {
         XCTAssertFalse(Rule(regex: "(", app: browser).matches("https://example.com", sourceBundleID: nil, windowTitle: { nil }))
+    }
+}
+
+final class LinkRoutingTests: XCTestCase {
+    private let zen = URL(fileURLWithPath: "/Applications/Zen.app")
+    private let source = SourceRuleContext(application: nil, readTitle: { _ in nil })
+    private let first = URL(string: "https://example.com/a")!
+    private let second = URL(string: "https://example.org/b")!
+    private var acmeRule: Rule { Rule(regex: "example\\.org/", app: zen, profileDirectory: "Work") }
+
+    private func wrapped(_ url: URL) -> URL {
+        URL(string: "linkyard://open?url=\(Data(url.absoluteString.utf8).base64EncodedString())")!
+    }
+
+    func testOneLinkARuleMatchesOpensWithThatRule() {
+        let route = LinkRouting.route([second], rules: [acmeRule], source: source, bypassRules: false)
+
+        XCTAssertEqual(route.ruleOpens, [LinkRouting.RuleOpen(url: second, rule: acmeRule)])
+        XCTAssertEqual(route.pickerURLs, [])
+    }
+
+    func testOneLinkNoRuleMatchesGoesToThePicker() {
+        let route = LinkRouting.route([first], rules: [acmeRule], source: source, bypassRules: false)
+
+        XCTAssertEqual(route.ruleOpens, [])
+        XCTAssertEqual(route.pickerURLs, [first])
+    }
+
+    func testSeveralLinksWithoutRulesAllGoToThePickerInOrder() {
+        let route = LinkRouting.route([first, second], rules: [], source: source, bypassRules: false)
+
+        XCTAssertEqual(route.pickerURLs, [first, second])
+    }
+
+    func testEachLinkInOneEventIsCheckedAgainstTheRules() {
+        let route = LinkRouting.route([first, second], rules: [acmeRule], source: source, bypassRules: false)
+
+        XCTAssertEqual(route.ruleOpens, [LinkRouting.RuleOpen(url: second, rule: acmeRule)])
+        XCTAssertEqual(route.pickerURLs, [first])
+    }
+
+    func testHoldingCommandSendsEveryLinkToThePicker() {
+        let route = LinkRouting.route([first, second], rules: [acmeRule], source: source, bypassRules: true)
+
+        XCTAssertEqual(route.ruleOpens, [])
+        XCTAssertEqual(route.pickerURLs, [first, second])
+    }
+
+    func testLinkyardOpenLinksAreUnwrappedEvenAmongSeveralLinks() {
+        let route = LinkRouting.route([first, wrapped(second)], rules: [acmeRule], source: source, bypassRules: false)
+
+        XCTAssertEqual(route.ruleOpens, [LinkRouting.RuleOpen(url: second, rule: acmeRule)])
+        XCTAssertEqual(route.pickerURLs, [first])
+    }
+
+    func testALinkyardOpenLinkThatCannotBeReadIsDropped() {
+        let broken = URL(string: "linkyard://open?url=%%%")!
+
+        let route = LinkRouting.route([broken, first], rules: [], source: source, bypassRules: false)
+
+        XCTAssertEqual(route.ruleOpens, [])
+        XCTAssertEqual(route.pickerURLs, [first])
+    }
+
+    func testTheWindowTitleIsReadOnceForTheWholeEvent() {
+        var titleReads = 0
+        let source = SourceRuleContext(application: SourceApplicationSnapshot(application: .current), readTitle: { _ in
+            titleReads += 1
+            return "Acme - Slack"
+        })
+        let titleRule = Rule(regex: ".*", app: zen, sourceWindowTitleRegex: "Northwind")
+
+        _ = LinkRouting.route([first, second], rules: [titleRule], source: source, bypassRules: false)
+
+        XCTAssertEqual(titleReads, 1)
+    }
+}
+
+final class PickerLinksTests: XCTestCase {
+    private let first = URL(string: "https://example.com/a")!
+    private let second = URL(string: "https://example.org/b")!
+    private let preview = URL(string: "https://github.com/jravolio/linkyard")!
+
+    func testLinksThatArriveWhileThePickerIsOpenJoinTheOnesItHolds() {
+        var links = PickerLinks()
+        XCTAssertFalse(links.receive([first], isPreview: false, pickerIsOpen: false))
+        let openID = links.openID
+
+        XCTAssertTrue(links.receive([second], isPreview: false, pickerIsOpen: true))
+
+        XCTAssertEqual(links.urls, [first, second])
+        XCTAssertEqual(links.openID, openID, "the same openID keeps the selection and skips the entrance animation")
+    }
+
+    func testALinkThePickerAlreadyHoldsIsNotAddedTwice() {
+        var links = PickerLinks()
+        links.receive([first], isPreview: false, pickerIsOpen: false)
+
+        links.receive([first, second], isPreview: false, pickerIsOpen: true)
+
+        XCTAssertEqual(links.urls, [first, second])
+    }
+
+    func testAClosedPickerStartsOverWithTheNewLinks() {
+        var links = PickerLinks()
+        links.receive([first], isPreview: false, pickerIsOpen: false)
+        let openID = links.openID
+
+        XCTAssertFalse(links.receive([second], isPreview: false, pickerIsOpen: false))
+
+        XCTAssertEqual(links.urls, [second])
+        XCTAssertNotEqual(links.openID, openID)
+    }
+
+    func testRealLinksReplaceSettingsPreview() {
+        var links = PickerLinks()
+        links.receive([preview], isPreview: true, pickerIsOpen: false)
+        let openID = links.openID
+
+        XCTAssertFalse(links.receive([first], isPreview: false, pickerIsOpen: true))
+
+        XCTAssertEqual(links.urls, [first])
+        XCTAssertFalse(links.isPreview)
+        XCTAssertNotEqual(links.openID, openID)
     }
 }
 
