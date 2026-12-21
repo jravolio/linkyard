@@ -89,6 +89,116 @@ final class BrowserLinkTests: XCTestCase {
     }
 }
 
+final class BrowserScanTests: XCTestCase {
+    private var folder: URL!
+
+    override func setUpWithError() throws {
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        try FileManager.default.removeItem(at: folder)
+    }
+
+    @discardableResult
+    private func makeApp(_ path: String, bundleID: String, schemes: [String] = ["http", "https"], rank: String? = nil) throws -> URL {
+        let app = folder.appendingPathComponent(path, isDirectory: true)
+        let contents = app.appendingPathComponent("Contents", isDirectory: true)
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+
+        var urlType: [String: Any] = ["CFBundleURLSchemes": schemes]
+        urlType["LSHandlerRank"] = rank
+        let info: [String: Any] = [
+            "CFBundleIdentifier": bundleID,
+            "CFBundlePackageType": "APPL",
+            "CFBundleURLTypes": [urlType],
+        ]
+        try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+            .write(to: contents.appendingPathComponent("Info.plist"))
+        return app
+    }
+
+    func testTwoCopiesOfOneBrowserGiveOneEntryAtTheShortestPath() throws {
+        let copy = try makeApp("Old Browsers/Northwind.app", bundleID: "com.example.northwind")
+        let original = try makeApp("Northwind.app", bundleID: "com.example.northwind")
+
+        XCTAssertEqual(BrowserUtil.preferredCopyOfEachBrowser([copy, original], preferredPath: { _ in nil }), [original])
+    }
+
+    func testTheCopyLaunchServicesOpensWinsOverAShorterOne() throws {
+        let short = try makeApp("Acme.app", bundleID: "com.example.acme")
+        let preferred = try makeApp("Browsers/Acme.app", bundleID: "com.example.acme")
+
+        XCTAssertEqual(BrowserUtil.preferredCopyOfEachBrowser([short, preferred], preferredPath: { _ in preferred }), [preferred])
+    }
+
+    func testARescanKeepsTheStoredCopyOverTheOneLaunchServicesOpensAndTheShortestPath() throws {
+        let short = try makeApp("Acme.app", bundleID: "com.example.acme")
+        let stored = try makeApp("Browsers/Acme.app", bundleID: "com.example.acme")
+        let gone = folder.appendingPathComponent("Old/Acme.app", isDirectory: true)
+
+        XCTAssertEqual(BrowserUtil.preferredCopyOfEachBrowser([short, stored], keeping: [stored], preferredPath: { _ in short }), [stored])
+        XCTAssertEqual(BrowserUtil.preferredCopyOfEachBrowser([short, stored], keeping: [gone], preferredPath: { _ in nil }), [short])
+    }
+
+    func testAnAppInsideAnotherAppIsDropped() throws {
+        let host = try makeApp("Northwind.app", bundleID: "com.example.northwind")
+        let engine = try makeApp("Northwind.app/Contents/Support/Engine.app", bundleID: "com.example.northwind.engine")
+
+        XCTAssertEqual(BrowserUtil.preferredCopyOfEachBrowser([host, engine], preferredPath: { _ in nil }), [host])
+    }
+
+    func testLinkyardAndItsTestCopiesAreLeftOut() throws {
+        let linkyard = try makeApp("Linkyard.app", bundleID: "io.github.jravolio.Linkyard")
+        let testCopy = try makeApp("Copy/Linkyard.app", bundleID: "io.github.jravolio.Linkyard.lane-test")
+        let acme = try makeApp("Acme.app", bundleID: "com.example.acme")
+
+        XCTAssertEqual(BrowserUtil.preferredCopyOfEachBrowser([linkyard, testCopy, acme], preferredPath: { _ in nil }), [acme])
+    }
+
+    func testStoredDuplicatesShowOnlyTheFirstCopyAndNoAppInsideAnother() throws {
+        let acme = try makeApp("Browsers/Acme.app", bundleID: "com.example.acme")
+        let acmeCopy = try makeApp("Acme.app", bundleID: "com.example.acme")
+        let northwind = try makeApp("Northwind.app", bundleID: "com.example.northwind")
+        let engine = try makeApp("Northwind.app/Contents/Support/Engine.app", bundleID: "com.example.northwind.engine")
+        let uninstalled = folder.appendingPathComponent("Gone.app", isDirectory: true)
+
+        XCTAssertEqual(BrowserUtil.firstCopyOfEachBrowser([acme, uninstalled, northwind, acmeCopy, engine]), [acme, northwind])
+    }
+
+    func testAStoredDuplicateIsHiddenOnlyWhenEveryCopyIs() throws {
+        let acme = try makeApp("Browsers/Acme.app", bundleID: "com.example.acme")
+        let acmeCopy = try makeApp("Acme.app", bundleID: "com.example.acme")
+        let northwind = try makeApp("Northwind.app", bundleID: "com.example.northwind")
+
+        XCTAssertEqual(BrowserUtil.firstCopyOfEachBrowser([acme, northwind, acmeCopy], hidden: [acme]), [northwind, acmeCopy])
+        XCTAssertEqual(BrowserUtil.firstCopyOfEachBrowser([acme, northwind, acmeCopy], hidden: [acme, acmeCopy]), [acme, northwind])
+    }
+
+    func testSettingsSearchFindsAStoredDuplicateOnce() throws {
+        let acme = try makeApp("Acme.app", bundleID: "com.example.acme")
+        let acmeCopy = try makeApp("Browsers/Acme.app", bundleID: "com.example.acme")
+
+        let browserIDs = SettingsSearch.index(browsers: [acme, acmeCopy], profiles: [], rules: [], apps: [])
+            .filter { $0.pane == .browsers && $0.detail == "Browser" }
+            .map(\.id)
+
+        XCTAssertEqual(browserIDs, [SettingsItemID.browser(acme)])
+    }
+
+    func testSettingsSearchFindsTheStoredCopyThatIsShown() throws {
+        let acme = try makeApp("Acme.app", bundleID: "com.example.acme")
+        let acmeCopy = try makeApp("Browsers/Acme.app", bundleID: "com.example.acme")
+
+        let browserIDs = SettingsSearch.index(browsers: [acme, acmeCopy], hiddenBrowsers: [acme], profiles: [], rules: [], apps: [])
+            .filter { $0.pane == .browsers && $0.detail == "Browser" }
+            .map(\.id)
+
+        XCTAssertEqual(browserIDs, [SettingsItemID.browser(acmeCopy)])
+    }
+}
+
 final class PickerLayoutTests: XCTestCase {
     private func item(_ id: String, app: String, group: String?, icon: String? = nil) -> PickerBrowserItem {
         PickerBrowserItem(id: id, appURL: URL(fileURLWithPath: "/Nonexistent/\(app).app"), displayName: id, profileDirectory: nil, shortcutKey: nil, iconPath: icon, group: group)

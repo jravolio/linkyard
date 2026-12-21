@@ -56,13 +56,14 @@ enum SettingsSearch {
 
     static func index(
         browsers: [URL],
+        hiddenBrowsers: [URL] = [],
         profiles: [(source: ChromiumProfileSource, profiles: [ChromeProfile])],
         rules: [Rule],
         apps: [App]
     ) -> [SettingsSearchItem] {
         var items = settings
 
-        for browser in browsers where Bundle(url: browser)?.bundleIdentifier != nil {
+        for browser in BrowserUtil.firstCopyOfEachBrowser(browsers, hidden: hiddenBrowsers) {
             items.append(SettingsSearchItem(id: SettingsItemID.browser(browser), pane: .browsers, title: browser.appDisplayName, detail: "Browser"))
         }
 

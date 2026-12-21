@@ -7,6 +7,9 @@ Linkyard is a modified version of [Browserino](https://github.com/AlexStrNik/Bro
 ### Added
 - A Prism picker effect, after the animation OpenBot plays when you restart it to update: a rainbow ring spreads from the pointer, reveals the picker behind it and bends it like glass as it passes.
 
+### Fixed
+- A browser installed twice, or one with a second app inside it (like ChatGPT Atlas), shows up once in Settings → Browsers, the rule form and the picker.
+
 ## 1.3.2 - 2026-10-31
 
 ### Added

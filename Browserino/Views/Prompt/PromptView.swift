@@ -78,7 +78,7 @@ struct PromptView: View {
     }
 
     var visibleBrowsers: [URL] {
-        browsers.filter { !hiddenBrowsers.contains($0) }
+        BrowserUtil.firstCopyOfEachBrowser(browsers, hidden: hiddenBrowsers).filter { !hiddenBrowsers.contains($0) }
     }
 
     private func profileSettings(for bundleID: String) -> (profiles: [ChromeProfile], enabled: Bool)? {

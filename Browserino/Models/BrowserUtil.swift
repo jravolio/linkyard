@@ -11,6 +11,7 @@ import SwiftUI
 class BrowserUtil {
     @AppStorage("directories") private static var directories: [Directory] = []
     @AppStorage("privateArgs") private static var privateArgs: [String: String] = [:]
+    @AppStorage("hiddenBrowsers") private static var hiddenBrowsers: [URL] = []
 
     static func loadBrowsers(
         oldBrowsers: [URL]
@@ -32,15 +33,15 @@ class BrowserUtil {
             validDirectories.contains { urlsForApplication.path.hasPrefix($0) }
         }
         
-        if let browserino = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "io.github.jravolio.Linkyard") {
-            filteredUrlsForApplications.removeAll { $0 == browserino }
+        if let safari = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Safari") {
+            filteredUrlsForApplications.append(safari)
         }
 
-        if let safari = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Safari") {
-            if !filteredUrlsForApplications.contains(safari) {
-                filteredUrlsForApplications.append(safari)
-            }
-        }
+        filteredUrlsForApplications = preferredCopyOfEachBrowser(
+            filteredUrlsForApplications,
+            keeping: firstCopyOfEachBrowser(oldBrowsers, hidden: hiddenBrowsers) + oldBrowsers,
+            preferredPath: NSWorkspace.shared.urlForApplication(withBundleIdentifier:)
+        )
         
         var oldPositions: [URL: Int] = [:]
         for (index, browser) in oldBrowsers.enumerated() {
@@ -62,6 +63,34 @@ class BrowserUtil {
         }
         
         return filteredUrlsForApplications
+    }
+    
+    static func preferredCopyOfEachBrowser(_ apps: [URL], keeping stored: [URL] = [], preferredPath: (String) -> URL?) -> [URL] {
+        let copiesByID = Dictionary(grouping: apps.filter { !isInsideAnotherApp($0) }) { Bundle(url: $0)?.bundleIdentifier }
+
+        return firstCopyOfEachBrowser(apps).compactMap { app in
+            guard let bundleID = Bundle(url: app)?.bundleIdentifier, !bundleID.hasPrefix("io.github.jravolio.Linkyard") else {
+                return nil
+            }
+
+            let copies = copiesByID[bundleID, default: [app]]
+            let preferred = preferredPath(bundleID)?.path
+            return stored.first { kept in copies.contains { $0.path == kept.path } }
+                ?? copies.first { $0.path == preferred }
+                ?? copies.min { $0.path.count < $1.path.count }
+        }
+    }
+
+    static func firstCopyOfEachBrowser(_ browsers: [URL], hidden: [URL] = []) -> [URL] {
+        let installed = browsers.filter { !isInsideAnotherApp($0) && Bundle(url: $0)?.bundleIdentifier != nil }
+        let copiesByID = Dictionary(grouping: installed) { Bundle(url: $0)?.bundleIdentifier }
+        let chosen = Set(copiesByID.values.map { copies in copies.first { !hidden.contains($0) } ?? copies[0] })
+        var seen = Set<URL>()
+        return installed.filter { chosen.contains($0) && seen.insert($0).inserted }
+    }
+
+    private static func isInsideAnotherApp(_ app: URL) -> Bool {
+        app.deletingLastPathComponent().pathComponents.contains { $0.lowercased().hasSuffix(".app") }
     }
     
     static func openURL(_ urls: [URL], app: URL, isIncognito: Bool, profileDirectory: String? = nil) {

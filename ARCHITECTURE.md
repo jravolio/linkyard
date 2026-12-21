@@ -20,6 +20,10 @@
 
 Any other browser opens the link with `NSWorkspace`, optionally with its private-window argument.
 
+## Finding browsers
+
+Rescan (`BrowserUtil.loadBrowsers`) lists the apps LaunchServices returns for `https:` inside the folders under Where to look for browsers, plus Safari. Each bundle ID is listed once: at a copy already stored when the scan still finds it (the one Settings shows comes first), so a browser keeps its place and hidden state, otherwise at the path LaunchServices opens when it's among those found, otherwise the shortest. Apps inside another app (helpers, and the Chromium engine inside ChatGPT Atlas) and Linkyard's own copies are left out. Settings → Browsers, Settings search, the rule form's browser menu and the picker show one stored copy of each bundle ID, the first that isn't hidden, or the first when every copy is. A duplicate an older scan stored disappears there without a rescan, and a browser counts as hidden only when every copy is, so switching it off in Settings hides every copy, and the rule form selects it for a rule saved with any of its copies.
+
 ## Profiles
 
 `ChromiumProfileUtil` (`Models/ChromeProfile.swift`) detects each source's profiles: Chrome and Helium from `Local State`, Arc spaces from `StorableSidebar.json` (cached by modification date), Dia by asking Dia over Apple Events when it's running (falling back to `Local State`), and Zen containers from the default Zen profile's `containers.json`. Detected profiles are merged with the stored ones so names, visibility and logos survive.
