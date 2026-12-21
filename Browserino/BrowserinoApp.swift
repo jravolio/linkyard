@@ -31,6 +31,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var statusMenu: NSMenu!
     let updates = Updates()
     var statusBarItem: NSStatusItem!
+    let recentLinks = RecentLinks()
+    lazy var recentLinksMenu = RecentLinksMenu(links: recentLinks) { [weak self] url in
+        self?.showPicker(urls: [url], isPreview: false)
+    }
+
     
     init(defaults: UserDefaults = .standard) {
         _rules = AppStorage(wrappedValue: [], "rules", store: defaults)
@@ -128,6 +133,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 
                 statusMenu = NSMenu()
                 
+                statusMenu!.addItem(recentLinksMenu.makeItem())
+                statusMenu!.addItem(.separator())
                 statusMenu!.addItem(preferences)
                 statusMenu!.addItem(checkForUpdates)
                 statusMenu!.addItem(.separator())
@@ -235,6 +242,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             bypassRules: isCommandKeyPressed()
         )
 
+        recentLinks.record(route.received)
         route.appURLs.forEach(openInDefaultApp)
 
         for ruleOpen in route.ruleOpens {
@@ -259,7 +267,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     /// Opens the picker with a sample link, without rules, so Settings can preview the animation.
-    private func previewPicker() {
+    func previewPicker() {
         showPicker(urls: [URL(string: "https://github.com/jravolio/linkyard")!], isPreview: true)
     }
 

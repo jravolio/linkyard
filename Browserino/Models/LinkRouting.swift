@@ -8,6 +8,7 @@ enum LinkRouting {
 
     struct Route {
         var appURLs: [URL] = []
+        var received: [URL] = []
         var ruleOpens: [RuleOpen] = []
         var pickerURLs: [URL] = []
     }
@@ -33,6 +34,7 @@ enum LinkRouting {
             case .link(let link):
                 url = removingTrackingParameters ? TrackingParameters.removing(from: link) : link
             }
+            route.received.append(url)
 
             let rule = bypassRules ? nil : rules.first {
                 $0.matches(url.absoluteString, sourceBundleID: sourceBundleID, windowTitle: windowTitle)

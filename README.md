@@ -36,6 +36,7 @@ Linkyard is a tiny link router for macOS. Make it your default browser, and ever
 - 🖼️ **A logo per profile**: give each profile its company's logo; the picker draws it with a small badge of the browser it opens in.
 - 🚦 **Rules**: match a link by URL pattern, by the app it was clicked in, or by that app's window title (handy for telling Slack workspaces apart), and send it to a browser and profile without asking.
 - 📱 **Apps**: open links for certain sites straight in their Mac app.
+- 🕘 **Recent Links**: missed the picker or closed it too soon, say on a sign-in link a CLI opened? The menu bar keeps the last five links, in memory only, and opens the picker for any of them again.
 - ⌨️ **Keyboard first**: ↑↓ picks the identity, ←→ the browser, ↵ opens, ⇧↵ opens a private window, ⌥⌘C copies the link, Esc closes. Hold ⌘ while clicking a link to skip your rewrites and rules.
 - 🎯 **Opens where you look**: at the cursor or in the center of the screen, instantly or with an animation you can preview: Fade, Rise, Zoom, a Dia-style Glow, or one of eight effects, from a burn in reverse to a hologram scan or OpenBot's rainbow ring.
 - 🧹 **Clean links**: optionally remove tracking tags such as `utm_source` and `fbclid` from every link before your rules, the picker and the browser see it.
