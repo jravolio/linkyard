@@ -16,6 +16,7 @@ struct EffectUniforms {
     float scale;
     float dark;
     int mode;
+    float2 origin;
 };
 
 static float progress(constant EffectUniforms &u) { return 1 - pow(1 - u.raw, 3.0); }
@@ -263,6 +264,35 @@ static Effect materialize(texture2d<float> snapshot, float2 uv, float2 px, const
     return { c * visible, visible };
 }
 
+static Effect prism(texture2d<float> snapshot, float2 uv, float2 px, constant EffectUniforms &u) {
+    const float ahead = 0.045, behind = 0.1;
+    float time = seconds(u);
+    float2 o = u.origin;
+    float far = length(max(o, u.size - o));
+    float forward = 0.5 - 0.5 * cos(M_PI_F * u.raw);
+    float grown = (1 + 2 * behind) / (1 - 0.08 - 0.04 - 0.02) * forward;
+    float2 d = px - o;
+    float dist = length(d);
+    float angle = atan2(d.y, d.x);
+    float ring = grown * far * (1 + 0.08 * sin(angle * 5 - time * 3.2) + 0.04 * sin(angle * 11 + time * 4.1) + 0.02 * sin(angle * 23 - time * 5.3));
+    float s = dist - ring;
+
+    float calm = 1 - smoothstep(0.6, 0.85, u.raw);
+    float x = s / (0.12 * ring + 1e-3), trough = (x + 2.6) / 1.4;
+    float push = 0.03 * far * sin(M_PI_F * u.raw) * calm * (exp(-x * x) - exp(-trough * trough) * 0.364);
+    float2 offset = d / max(dist, 1e-3) / u.size * float2(1, -1) * push;
+    float4 c = splitRGB(snapshot, uv - offset, -offset * 0.08, offset * 0.08);
+
+    float reveal = smoothstep(0.0, behind * far, -s);
+    float reach = (s > 0 ? ahead : behind) * far;
+    float band = exp(-s * s / (reach * reach)) * 0.7 * smoothstep(0.02, 0.12, grown) * calm;
+    float around = 0.3 * smoothstep(0.05, 0.4, grown) * sin(angle * 3 + time * 1.5);
+    float hue = u.raw * 0.75 + s / far * 1.5 + around + 0.1 * sin(uv.x * 7 + uv.y * 4 + time * 2);
+    float3 color = saturate(float3(0.74, 0.72, 0.76) + float3(0.3565, 0.3707, 0.3422) * cos(2 * M_PI_F * (hue + float3(0.92, 0.25, 0.58))));
+    c = tint(c * reveal, color, band, 0);
+    return { c, max(reveal, band * 0.85) };
+}
+
 static Effect effect(float2 uv, texture2d<float> snapshot, constant EffectUniforms &u) {
     float2 px = float2(uv.x, 1 - uv.y) * u.size;
     float A = u.size.x / u.size.y;
@@ -276,6 +306,7 @@ static Effect effect(float2 uv, texture2d<float> snapshot, constant EffectUnifor
     case 4: e = ripple(snapshot, uv, q, A, u); break;
     case 5: e = hologram(snapshot, uv, px, u); break;
     case 6: e = materialize(snapshot, uv, px, u); break;
+    case 7: e = prism(snapshot, uv, px, u); break;
     default: e = { 0, 0 }; break;
     }
     float shape = saturate(0.5 - roundedRect(px - u.size * 0.5, u.size * 0.5, u.radius));
