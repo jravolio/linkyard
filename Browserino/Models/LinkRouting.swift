@@ -16,6 +16,7 @@ enum LinkRouting {
         _ urls: [URL],
         rewrites: [Rewrite] = [],
         hasApp: (URL) -> Bool = { _ in false },
+        removingTrackingParameters: Bool = false,
         rules: [Rule],
         sourceBundleID: String?,
         windowTitle: () -> String?,
@@ -30,7 +31,7 @@ enum LinkRouting {
                 route.appURLs.append(appURL)
                 continue
             case .link(let link):
-                url = link
+                url = removingTrackingParameters ? TrackingParameters.removing(from: link) : link
             }
 
             let rule = bypassRules ? nil : rules.first {

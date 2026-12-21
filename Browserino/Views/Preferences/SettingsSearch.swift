@@ -32,6 +32,12 @@ enum SettingsSearch {
         SettingsSearchItem(id: "general.launchAtLogin", pane: .general, title: "Open at login", keywords: ["launch", "startup", "start"]),
         SettingsSearchItem(id: "general.menuBar", pane: .general, title: "Show in menu bar", keywords: ["icon", "status bar"]),
         SettingsSearchItem(id: "general.updates", pane: .general, title: "Check for updates", keywords: ["update", "upgrade", "new version", "sparkle", "release"]),
+        SettingsSearchItem(
+            id: "general.trackingParameters",
+            pane: .general,
+            title: "Remove tracking parameters",
+            keywords: ["utm", "fbclid", "gclid", "privacy", "query", "clean", "strip"]
+        ),
         SettingsSearchItem(id: "general.backup", pane: .general, title: "Export or import settings", keywords: ["backup", "restore", "file", "json"]),
         SettingsSearchItem(id: "general.settingsFolder", pane: .general, title: "Keep settings in a folder", keywords: ["sync", "icloud", "dropbox", "other mac", "backup", "file", "json"]),
         SettingsSearchItem(id: "general.reset", pane: .general, title: "Reset all settings", keywords: ["clear", "erase", "delete"]),

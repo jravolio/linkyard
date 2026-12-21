@@ -26,6 +26,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @AppStorage("prompt_animation") private var pickerAnimation: PickerAnimation = .none
     @AppStorage("arcProfiles") private var arcProfiles: [ChromeProfile] = []
     @AppStorage("shortcuts") private var shortcuts: [String: String] = [:]
+    @AppStorage(TrackingParameters.settingKey) private var removeTrackingParameters = false
     
     var statusMenu: NSMenu!
     let updates = Updates()
@@ -33,6 +34,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     
     init(defaults: UserDefaults = .standard) {
         _rules = AppStorage(wrappedValue: [], "rules", store: defaults)
+        _removeTrackingParameters = AppStorage(wrappedValue: false, TrackingParameters.settingKey, store: defaults)
         _rewrites = AppStorage(wrappedValue: [], "rewrites", store: defaults)
         super.init()
     }
@@ -226,6 +228,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             urls,
             rewrites: rewrites,
             hasApp: hasApp(for:),
+            removingTrackingParameters: removeTrackingParameters,
             rules: rules,
             sourceBundleID: source.application?.bundleIdentifier,
             windowTitle: { source.windowTitle },

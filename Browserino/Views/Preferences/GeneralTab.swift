@@ -39,6 +39,7 @@ struct GeneralTab: View {
     @State private var showingResetConfirmation = false
     @State private var exportDocument = SettingsDocument()
     @AppStorage("showInMenuBar") private var showInMenuBar: Bool = true
+    @AppStorage(TrackingParameters.settingKey) private var removeTrackingParameters: Bool = false
 
     func defaultBrowser() -> String? {
         guard let browserUrl = NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https:")!) else {
@@ -120,6 +121,14 @@ struct GeneralTab: View {
 
             if let updateSettings {
                 UpdatesSection(settings: updateSettings)
+            }
+
+            Section {
+                Toggle(isOn: $removeTrackingParameters) {
+                    Text("Remove tracking parameters")
+                    Text("Takes utm_source, fbclid and similar tags out of links before your rules and the picker see them.")
+                }
+                .settingsItem("general.trackingParameters")
             }
 
             Section {
