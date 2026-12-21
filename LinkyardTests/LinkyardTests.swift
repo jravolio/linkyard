@@ -969,6 +969,23 @@ final class SettingsFolderSyncTests: XCTestCase {
         XCTAssertEqual(sync.writeCount, 1)
     }
 
+    func testEachMacKeepsItsOwnArcSpaces() throws {
+        let otherMac = try makeMac(rules: #"[{"regex":"northwind.com"}]"#)
+        otherMac.defaults.set(#"[{"directoryName":"Northwind"}]"#, forKey: "arcProfiles")
+        try writeFile(from: otherMac)
+        let mac = try makeMac(rules: #"[{"regex":"acme.com"}]"#)
+        mac.defaults.set(#"[{"directoryName":"Acme"}]"#, forKey: "arcProfiles")
+        let sync = makeSync(mac)
+
+        sync.choose(folder)
+        waitUntil { mac.defaults.string(forKey: "rules") == #"[{"regex":"northwind.com"}]"# }
+        XCTAssertEqual(mac.defaults.string(forKey: "arcProfiles"), #"[{"directoryName":"Acme"}]"#)
+
+        mac.defaults.set(#"[{"regex":"acme.com"}]"#, forKey: "rules")
+        waitUntil { fileSettings()?["rules"] as? String == #"[{"regex":"acme.com"}]"# }
+        XCTAssertNil(fileSettings()?["arcProfiles"])
+    }
+
     func testChoosingAFolderThatHasTheFileLoadsIt() throws {
         let otherMac = try makeMac(rules: #"[{"regex":"northwind.com"}]"#)
         otherMac.defaults.set(false, forKey: "apps_atTop")

@@ -31,6 +31,8 @@ enum SettingsFile {
         !key.contains("NavPanel")
     }
 
+    static let keptOutOfTheFolder: Set<String> = ["arcProfiles"]
+
     static func exported(from defaults: UserDefaults, domain: String) -> [String: Any] {
         (defaults.persistentDomain(forName: domain) ?? [:]).filter { key, value in
             isSetting(key) && JSONSerialization.isValidJSONObject([value])
@@ -58,8 +60,13 @@ enum SettingsFile {
         }
     }
 
+    static func folderSettings(_ settings: [String: Any]) -> [String: Any] {
+        settings.filter { !keptOutOfTheFolder.contains($0.key) }
+    }
+
     static func replace(with settings: [String: Any], in defaults: UserDefaults, domain: String) {
-        let current = exported(from: defaults, domain: domain)
+        let settings = folderSettings(settings)
+        let current = folderSettings(exported(from: defaults, domain: domain))
         for key in current.keys where settings[key] == nil {
             defaults.removeObject(forKey: key)
         }
@@ -202,7 +209,7 @@ final class SettingsFolderSync: ObservableObject {
         guard let file else {
             return
         }
-        let settings = SettingsFile.exported(from: defaults, domain: domain)
+        let settings = SettingsFile.folderSettings(SettingsFile.exported(from: defaults, domain: domain))
         if let current = try? SettingsFile.read(from: file), NSDictionary(dictionary: current).isEqual(to: settings) {
             synced = settings
             return
@@ -217,13 +224,13 @@ final class SettingsFolderSync: ObservableObject {
     }
 
     private func applyFile() {
-        guard let file, let settings = try? SettingsFile.read(from: file),
+        guard let file, let settings = (try? SettingsFile.read(from: file)).map(SettingsFile.folderSettings),
               synced.map({ !NSDictionary(dictionary: $0).isEqual(to: settings) }) ?? true
         else {
             return
         }
         synced = settings
-        guard !NSDictionary(dictionary: settings).isEqual(to: SettingsFile.exported(from: defaults, domain: domain)) else {
+        guard !NSDictionary(dictionary: settings).isEqual(to: SettingsFile.folderSettings(SettingsFile.exported(from: defaults, domain: domain))) else {
             return
         }
         DispatchQueue.main.async { [self] in
