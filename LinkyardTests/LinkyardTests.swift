@@ -341,7 +341,7 @@ final class PickerEffectTests: XCTestCase {
         descriptor.storageMode = renderer.device.hasUnifiedMemory ? .shared : .managed
         let overlay = try XCTUnwrap(renderer.device.makeTexture(descriptor: descriptor))
         let mask = try XCTUnwrap(renderer.device.makeTexture(descriptor: descriptor))
-        let uniforms = EffectUniforms(size: SIMD2(Float(width), Float(height)), raw: Float(raw), duration: 0.6, radius: 0, scale: 2, dark: 1, mode: mode)
+        let uniforms = EffectUniforms(size: SIMD2(Float(width), Float(height)), raw: Float(raw), duration: 0.6, radius: 0, scale: 2, dark: 1, mode: mode, origin: .zero)
         try XCTUnwrap(renderer.draw(uniforms, snapshot: snapshot, overlay: overlay, mask: mask)).waitUntilCompleted()
         if !renderer.device.hasUnifiedMemory {
             let buffer = try XCTUnwrap(renderer.device.makeCommandQueue()?.makeCommandBuffer())
@@ -397,10 +397,29 @@ final class PickerEffectTests: XCTestCase {
         }
     }
 
+    func testPrismStopsBendingThePickerBeforeThePickerFadesIn() throws {
+        guard let renderer = PickerEffectRenderer.shared else {
+            throw XCTSkip("No Metal device")
+        }
+
+        let (mode, duration) = try XCTUnwrap(PickerAnimation.prism.effect)
+        for size in sizes {
+            let image = snapshot(width: size.width, height: size.height)
+            let expected = Array(UnsafeBufferPointer(start: CFDataGetBytePtr(image.dataProvider!.data!), count: size.width * size.height * 4))
+            let handoff = try render(renderer, try XCTUnwrap(renderer.texture(from: image)), mode: mode, raw: 1 - PickerEffectView.handoff / duration)
+            XCTAssertLessThanOrEqual(largestDifference(bgra: handoff.overlay, rgba: expected), 2, "Prism at \(size.width)x\(size.height)")
+            XCTAssertGreaterThanOrEqual(alphas(handoff.mask).min()!, 253, "Prism at \(size.width)x\(size.height)")
+        }
+    }
+
     func testEffectsUseDistinctShaderModes() {
         let modes = PickerAnimation.effects.compactMap { $0.effect?.mode }
         XCTAssertEqual(modes.sorted(), Array(0..<Int32(PickerAnimation.effects.count)))
     }
+}
+
+private final class OffscreenPickerWindow: BrowserinoWindow {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
 /// While an effect plays the picker is hidden behind it, so every way the effect ends has to put the picker back.
@@ -411,11 +430,11 @@ final class PickerEffectHandoffTests: XCTestCase {
 
     override func setUpWithError() throws {
         try XCTSkipIf(PickerEffectRenderer.shared == nil, "No Metal device")
-        window = BrowserinoWindow()
+        window = OffscreenPickerWindow()
         window.isReleasedWhenClosed = false
         picker = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 200))
         window.setPicker(picker)
-        window.setFrame(NSRect(x: 200, y: 200, width: 300, height: 200), display: false)
+        window.setFrame(NSRect(x: -20_000, y: -20_000, width: 300, height: 200), display: false)
         background = window.backgroundColor
     }
 
@@ -455,7 +474,10 @@ final class PickerEffectHandoffTests: XCTestCase {
 
     func testTheEffectEndsOnItsOwn() throws {
         window.orderFront(animation: .materialize)
-        RunLoop.main.run(until: Date().addingTimeInterval(try XCTUnwrap(PickerAnimation.materialize.effect).duration + 0.2))
+        let deadline = Date().addingTimeInterval(try XCTUnwrap(PickerAnimation.materialize.effect).duration + 3)
+        while window.contentView!.subviews.contains(where: { $0 is PickerEffectView }), Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
         assertPickerIsBack()
     }
 
@@ -463,6 +485,40 @@ final class PickerEffectHandoffTests: XCTestCase {
         window.orderFront(animation: .thaw)
         window.orderFront(animation: .thaw)
         assertPickerIsBack()
+    }
+}
+
+private final class FlippedView: NSView {
+    override var isFlipped: Bool { true }
+}
+
+final class PickerEffectOriginTests: XCTestCase {
+    private let window = NSWindow(
+        contentRect: NSRect(x: -20_000, y: -20_000, width: 340, height: 200), styleMask: .borderless, backing: .buffered, defer: true
+    )
+
+    private func picker(flipped: Bool = false) -> NSView {
+        let picker = flipped ? FlippedView() : NSView()
+        picker.frame = NSRect(x: 40, y: 0, width: 300, height: 200)
+        window.contentView!.addSubview(picker)
+        return picker
+    }
+
+    func testAPointerInsideThePickerIsMeasuredFromItsTopLeftInPixels() {
+        for flipped in [false, true] {
+            let pointer = NSPoint(x: -20_000 + 40 + 30, y: -20_000 + 200 - 50)
+            XCTAssertEqual(PickerEffectView.origin(of: pointer, in: picker(flipped: flipped), scale: 2), SIMD2(60, 100))
+        }
+    }
+
+    func testAPointerOutsideThePickerStartsFromItsNearestEdge() {
+        let picker = picker()
+        XCTAssertEqual(PickerEffectView.origin(of: NSPoint(x: -30_000, y: -10_000), in: picker, scale: 2), SIMD2(0, 0))
+        XCTAssertEqual(PickerEffectView.origin(of: NSPoint(x: -10_000, y: -30_000), in: picker, scale: 2), SIMD2(600, 400))
+    }
+
+    func testWithoutAPointerTheRingStartsFromTheMiddle() {
+        XCTAssertEqual(PickerEffectView.origin(of: nil, in: picker(), scale: 2), SIMD2(300, 200))
     }
 }
 

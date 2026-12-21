@@ -269,8 +269,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let promptView = preparePicker(urls: urls, isPreview: isPreview, showsGlow: animation == .glow && selectorWindow?.isVisible != true)
         selectorWindow!.setFrame(NSRect(origin: selectorWindow!.frame.origin, size: promptView.fittingSize), display: false)
 
+        let pointer = NSEvent.mouseLocation
         let screen = Self.pickerArea(
-            at: NSEvent.mouseLocation,
+            at: pointer,
             screens: NSScreen.screens.map { ($0.frame, $0.visibleFrame) },
             mainVisibleFrame: NSScreen.main?.visibleFrame
         ) ?? selectorWindow!.frame
@@ -283,12 +284,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     x: clamp(
                         min: screen.minX + 20,
                         max: screen.maxX - size.width - 20,
-                        value: NSEvent.mouseLocation.x - size.width / 2
+                        value: pointer.x - size.width / 2
                     ),
                     y: clamp(
                         min: screen.minY + 20,
                         max: screen.maxY - size.height - 20,
-                        value: NSEvent.mouseLocation.y - (size.height - 30)
+                        value: pointer.y - (size.height - 30)
                     )
                 )
         )
@@ -296,7 +297,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSApplication.shared.activate(ignoringOtherApps: true)
         selectorWindow!.deactivateDelay()
         
-        selectorWindow!.orderFront(animation: animation)
+        selectorWindow!.orderFront(animation: animation, from: pointer)
         // When a link launches the app, the rest of launch runs before the next frame; draw the picker first.
         CATransaction.flush()
     }

@@ -73,7 +73,7 @@ class BrowserinoWindow: NSPanel {
     }
     
     /// Animates the window itself, so the system shadow and rounded corners move with the picker.
-    func orderFront(animation: PickerAnimation) {
+    func orderFront(animation: PickerAnimation, from pointer: NSPoint? = nil) {
         resetScale()
         effectView?.finish()
 
@@ -119,8 +119,8 @@ class BrowserinoWindow: NSPanel {
                 $0.animator().setFrame(target, display: true)
                 $0.animator().alphaValue = 1
             }
-        case .restore, .ink, .thaw, .crystallize, .ripple, .hologram, .materialize:
-            guard let pickerView, let effectView = PickerEffectView(effect: animation, content: pickerView) else {
+        case .restore, .ink, .thaw, .crystallize, .ripple, .hologram, .materialize, .prism:
+            guard let pickerView, let effectView = PickerEffectView(effect: animation, content: pickerView, from: pointer) else {
                 // No Metal device, or the snapshot failed.
                 orderFront(animation: .fade)
                 return

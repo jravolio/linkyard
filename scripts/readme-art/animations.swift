@@ -94,7 +94,7 @@ enum AnimationRecorder {
         for effect in PickerAnimation.effects {
             frame(capture(window), effect.title, 0.3)
             let start = CACurrentMediaTime()
-            window.orderFront(animation: effect)
+            window.orderFront(animation: effect, from: NSPoint(x: window.frame.midX, y: window.frame.maxY - 30))
             var shots: [(time: Double, image: CGImage)] = []
             while CACurrentMediaTime() - start < effect.effect!.duration + 0.1 {
                 shots.append((CACurrentMediaTime() - start, capture(window)))
