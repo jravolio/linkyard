@@ -157,7 +157,11 @@ struct GeneralTab: View {
                 Self.resetSettings()
             }
         } message: {
-            Text("This can't be undone. Export your settings first if you might want them back.")
+            if SettingsFolderSync.shared.folder == nil {
+                Text("This can't be undone. Export your settings first if you might want them back.")
+            } else {
+                Text("This can't be undone, and it also resets your other Macs that keep their settings in this folder. Export your settings first if you might want them back.")
+            }
         }
         .fileExporter(
             isPresented: $showingExportPicker,
