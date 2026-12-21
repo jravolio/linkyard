@@ -136,7 +136,8 @@ class BrowserUtil {
         app.deletingLastPathComponent().pathComponents.contains { $0.lowercased().hasSuffix(".app") }
     }
     
-    static func openURL(_ urls: [URL], app: URL, isIncognito: Bool, profileDirectory: String? = nil) {
+    /// `activates: false` opens the links without bringing the browser forward, so the picker keeps focus.
+    static func openURL(_ urls: [URL], app: URL, isIncognito: Bool, profileDirectory: String? = nil, activates: Bool = true) {
         guard let bundle = Bundle(url: app) else {
             return
         }
@@ -146,15 +147,15 @@ class BrowserUtil {
         switch kind {
         case .arc:
             if profileDirectory != nil || isIncognito,
-               openArcURLs(urls, isIncognito: isIncognito, profileDirectory: profileDirectory) {
+               openArcURLs(urls, isIncognito: isIncognito, profileDirectory: profileDirectory, activates: activates) {
                 return
             }
 
-            NSWorkspace.shared.open(urls, withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+            NSWorkspace.shared.open(urls, withApplicationAt: app, configuration: openConfiguration(activates: activates))
             return
         case .dia:
             if let profileDirectory, !isIncognito {
-                openDiaURLs(urls, app: app, profileName: profileDirectory)
+                openDiaURLs(urls, app: app, profileName: profileDirectory, activates: activates)
                 return
             }
         case .zenContainers:
@@ -162,7 +163,7 @@ class BrowserUtil {
                 NSWorkspace.shared.open(
                     urls.compactMap { zenContainerURL(for: $0, container: profileDirectory) },
                     withApplicationAt: app,
-                    configuration: NSWorkspace.OpenConfiguration()
+                    configuration: openConfiguration(activates: activates)
                 )
                 return
             }
@@ -170,7 +171,7 @@ class BrowserUtil {
             break
         }
 
-        let configuration = NSWorkspace.OpenConfiguration()
+        let configuration = openConfiguration(activates: activates)
         let supportsProfiles = kind == .chromium
 
         var args: [String] = []
@@ -199,35 +200,49 @@ class BrowserUtil {
         args + urls.filter { $0.scheme != nil }.map(\.absoluteString)
     }
 
-    private static func openArcURLs(_ urls: [URL], isIncognito: Bool, profileDirectory: String?) -> Bool {
+    private static func openConfiguration(activates: Bool) -> NSWorkspace.OpenConfiguration {
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = activates
+        return configuration
+    }
+
+    private static func openArcURLs(_ urls: [URL], isIncognito: Bool, profileDirectory: String?, activates: Bool) -> Bool {
         guard !urls.isEmpty else {
             return false
         }
 
+        let spaceID = isIncognito ? nil : ChromiumProfileUtil.arcSpaceID(for: profileDirectory)
+        guard isIncognito || spaceID != nil else {
+            return false
+        }
+
+        return runAppleScript(arcScript(urls, isIncognito: isIncognito, spaceID: spaceID, activates: activates))
+    }
+
+    /// An incognito window, or new tabs in the Arc space with `spaceID`.
+    static func arcScript(_ urls: [URL], isIncognito: Bool, spaceID: String?, activates: Bool) -> String {
+        let activate = activates ? "activate" : ""
+
         if isIncognito {
-            return runAppleScript("""
+            return """
             tell application id "\(ChromiumProfileUtil.arcBundleID)"
-                activate
+                \(activate)
                 make new window with properties {incognito:true}
                 tell front window
             \(tabCommands(for: urls))
                 end tell
             end tell
-            """)
+            """
         }
 
-        guard let spaceID = ChromiumProfileUtil.arcSpaceID(for: profileDirectory) else {
-            return false
-        }
-
-        return runAppleScript("""
+        return """
         tell application id "\(ChromiumProfileUtil.arcBundleID)"
-            activate
+            \(activate)
             if (count of windows) is 0 then make new window
             tell front window
                 set didFocus to false
                 repeat with arcSpace in spaces
-                    if id of arcSpace is "\(escapeAppleScriptString(spaceID))" then
+                    if id of arcSpace is "\(escapeAppleScriptString(spaceID ?? ""))" then
                         tell arcSpace to focus
                         set didFocus to true
                         exit repeat
@@ -237,7 +252,7 @@ class BrowserUtil {
         \(tabCommands(for: urls))
             end tell
         end tell
-        """)
+        """
     }
 
     /// Each event waits for Dia's reply (~100 ms a link, as long as the first Automation prompt stays up), so they're
@@ -259,15 +274,15 @@ class BrowserUtil {
         launched.wait()
     }
 
-    private static func openDiaURLs(_ urls: [URL], app: URL, profileName: String) {
+    private static func openDiaURLs(_ urls: [URL], app: URL, profileName: String, activates: Bool) {
         diaQueue.async {
             // Launching happens on the queue too, so links clicked while Dia starts still open in click order.
-            launchIfNeeded(app, bundleID: ChromiumProfileUtil.diaBundleID)
+            launchIfNeeded(app, bundleID: ChromiumProfileUtil.diaBundleID, activates: activates)
 
-            let remaining = sendDiaURLs(urls, profileName: profileName)
+            let remaining = sendDiaURLs(urls, profileName: profileName, activates: activates)
             if !remaining.isEmpty {
                 DispatchQueue.main.async {
-                    NSWorkspace.shared.open(remaining, withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+                    NSWorkspace.shared.open(remaining, withApplicationAt: app, configuration: openConfiguration(activates: activates))
                 }
             }
         }
@@ -280,12 +295,14 @@ class BrowserUtil {
         _ waitsForReply: Bool
     ) throws -> NSAppleEventDescriptor
 
-    /// The events AppleScript sends for `activate` and `make new tab at end of tabs of (first profile whose name is …)
-    /// of front window`. Making a tab in a profile already switches the window to that profile and focuses the tab.
+    /// The events AppleScript sends for `activate` (left out when `activates` is false) and `make new tab at end of tabs
+    /// of (first profile whose name is …) of front window`. Making a tab in a profile already switches the window to
+    /// that profile and focuses the tab.
     /// Returns the links it couldn't open, which the caller opens in Dia without picking a profile.
     static func sendDiaURLs(
         _ urls: [URL],
         profileName: String,
+        activates: Bool = true,
         send: AppleEventSender = { try AppleEvents.send($0, $1, to: ChromiumProfileUtil.diaBundleID, $2, waitsForReply: $3) }
     ) -> [URL] {
         let tabs = AppleEvents.every("DiaT", of: AppleEvents.named("DiaP", profileName, of: AppleEvents.element("cwin", at: 1)))
@@ -302,7 +319,9 @@ class BrowserUtil {
         }
 
         do {
-            _ = try send("misc", "actv", [:], false)
+            if activates {
+                _ = try send("misc", "actv", [:], false)
+            }
             do {
                 try makeTabs()
             } catch {
