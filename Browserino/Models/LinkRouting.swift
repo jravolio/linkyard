@@ -29,7 +29,7 @@ enum LinkRouting {
         return route
     }
 
-    static func unwrap(_ url: URL) -> URL? {
+    private static func unwrap(_ url: URL) -> URL? {
         guard url.scheme == "linkyard" && url.host == "open" else {
             return url
         }

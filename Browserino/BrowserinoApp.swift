@@ -234,22 +234,20 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func showPicker(urls: [URL], isPreview: Bool) {
         let animation = pickerAnimation.resolved
-        let joined = pickerLinks.receive(urls, isPreview: isPreview, pickerIsOpen: selectorWindow?.isVisible == true)
-        let promptView = preparePicker(
-            showsGlow: joined ? self.promptView?.rootView.showsGlow == true : animation == .glow && selectorWindow?.isVisible != true
-        )
+        let wasOpen = selectorWindow?.isVisible == true
+        let joined = pickerLinks.receive(urls, isPreview: isPreview, pickerIsOpen: wasOpen)
+        let promptView = preparePicker(showsGlow: joined ? self.promptView?.rootView.showsGlow == true : animation == .glow && !wasOpen)
         selectorWindow!.setFrame(NSRect(origin: selectorWindow!.frame.origin, size: promptView.fittingSize), display: false)
-
-        let screen = Self.pickerArea(
-            at: NSEvent.mouseLocation,
-            screens: NSScreen.screens.map { ($0.frame, $0.visibleFrame) },
-            mainVisibleFrame: NSScreen.main?.visibleFrame
-        ) ?? selectorWindow!.frame
         let size = selectorWindow!.frame.size
 
         if joined, let pickerTopLeft {
             selectorWindow!.setFrameOrigin(NSPoint(x: pickerTopLeft.x, y: pickerTopLeft.y - size.height))
         } else {
+            let screen = Self.pickerArea(
+                at: NSEvent.mouseLocation,
+                screens: NSScreen.screens.map { ($0.frame, $0.visibleFrame) },
+                mainVisibleFrame: NSScreen.main?.visibleFrame
+            ) ?? selectorWindow!.frame
             selectorWindow?.setFrameOrigin(
                 centerOnScreen
                     ? NSPoint(x: screen.midX - size.width / 2, y: screen.midY - size.height / 2)

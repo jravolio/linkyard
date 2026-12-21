@@ -223,25 +223,21 @@ struct PromptView: View {
 
     @ViewBuilder
     private func linkLabel(host: String) -> some View {
-        let hostText = Text(host).font(.system(size: 12, weight: .semibold))
-
         if urls.count == 1 {
-            hostText
+            Text(host)
         } else {
             switch MoreLinksStyle.current {
             case .plusCount:
                 HStack(spacing: 4) {
-                    hostText
+                    Text(host)
                     Text("+\(urls.count - 1)")
-                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.secondary)
                 }
             case .linkCount:
                 Text("\(urls.count) links")
-                    .font(.system(size: 12, weight: .semibold))
             case .countBadge:
                 HStack(spacing: 5) {
-                    hostText
+                    Text(host)
                     Text("\(urls.count)")
                         .font(.system(size: 10, weight: .bold).monospacedDigit())
                         .padding(.horizontal, 5)
@@ -250,7 +246,7 @@ struct PromptView: View {
                 }
             case .otherHosts:
                 VStack(alignment: .leading, spacing: 1) {
-                    hostText
+                    Text(host)
                     Text("and \(urls.dropFirst().compactMap { $0.host() }.joined(separator: ", "))")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
@@ -449,6 +445,7 @@ struct PromptView: View {
                         }
                     }) {
                         linkLabel(host: host)
+                            .font(.system(size: 12, weight: .semibold))
                     }
                     .buttonStyle(.plain)
                     .keyboardShortcut(
