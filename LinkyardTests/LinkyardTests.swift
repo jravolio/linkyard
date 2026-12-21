@@ -897,7 +897,7 @@ final class TrackingParametersRoutingTests: XCTestCase {
         }
     }
 
-    private static var delegates: [AppDelegate] = []
+    private static var neverReleased: [AppDelegate] = []
     private let suite = "linkyard-tests-\(UUID().uuidString)"
     private let safari = URL(fileURLWithPath: "/Applications/Safari.app")
 
@@ -910,7 +910,7 @@ final class TrackingParametersRoutingTests: XCTestCase {
         defaults.set(removingTrackingParameters, forKey: "removeTrackingParameters")
         defaults.set(rules.rawValue, forKey: "rules")
         let delegate = RecordingAppDelegate(defaults: defaults)
-        Self.delegates.append(delegate)
+        Self.neverReleased.append(delegate)
         delegate.application(NSApplication.shared, open: [try XCTUnwrap(URL(string: link))])
         return delegate.opened
     }
