@@ -154,7 +154,7 @@ private struct SettingsSidebar: View {
     @AppStorage("rules") private var rules: [Rule] = []
     @AppStorage("rewrites") private var rewrites: [Rewrite] = []
     @AppStorage("apps") private var apps: [App] = []
-    private var browserProfiles = BrowserProfiles()
+    var browserProfiles = BrowserProfiles()
 
     private var profileIndex: [(ChromiumProfileSource, [ChromeProfile])] {
         let saved = browserProfiles.byBundleID

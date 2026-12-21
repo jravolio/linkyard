@@ -40,7 +40,7 @@ extension Rule {
 struct RulesTab: View {
     @AppStorage("rules") private var rules: [Rule] = []
     @AppStorage("rewrites") private var rewrites: [Rewrite] = []
-    private var browserProfiles = BrowserProfiles()
+    var browserProfiles = BrowserProfiles()
 
     @State private var editor: ListEditor?
     @State private var draggedRow: Int?

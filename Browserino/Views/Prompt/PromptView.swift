@@ -35,7 +35,7 @@ struct PromptView: View {
     @AppStorage("shortcuts") private var shortcuts: [String: String] = [:]
     @AppStorage("pickerGroups") private var pickerGroups: [String: String] = [:]
     @AppStorage("pickerGroupOrder") private var pickerGroupOrder: [String] = []
-    private var browserProfiles = BrowserProfiles()
+    var browserProfiles = BrowserProfiles()
 
     @AppStorage("copy_closeAfterCopy") private var closeAfterCopy: Bool = false
     @AppStorage("copy_alternativeShortcut") private var alternativeShortcut: Bool = false

@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 
 struct ProfilesTab: View {
     @AppStorage("browsers") private var browsers: [URL] = []
-    private var browserProfiles = BrowserProfiles()
+    var browserProfiles = BrowserProfiles()
     @State private var discovered: [ChromiumProfileSource] = []
 
     var body: some View {

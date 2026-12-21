@@ -21,7 +21,7 @@ struct RuleForm: View {
     var onSave: (Rule) -> Void
     var onDelete: (() -> Void)? = nil
 
-    private var browserProfiles = BrowserProfiles()
+    var browserProfiles = BrowserProfiles()
     @AppStorage("shortcuts") private var shortcuts: [String: String] = [:]
     @AppStorage("browsers") private var browsers: [URL] = []
     @AppStorage(TrackingParameters.settingKey) private var removeTrackingParameters = false
