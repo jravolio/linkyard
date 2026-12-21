@@ -391,7 +391,7 @@ struct PromptView: View {
 
                         shortcutButtons(rows: rows, columns: columns)
                     }
-                    .id(urls)
+                    .id([AnyHashable(openID), AnyHashable(urls)])
                 }
                 .onAppear {
                     prepareForLink()
