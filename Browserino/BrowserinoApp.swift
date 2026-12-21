@@ -207,24 +207,30 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         preferencesWindow!.orderFrontRegardless()
     }
     
-    func application(_ application: NSApplication, open urls: [URL]) {
-        var processedUrls = urls
-        
-        if urls.count == 1 {
-            let url = urls.first!
-            
-            if url.scheme == "linkyard" && url.host == "open" {
-                if let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-                   let queryItems = components.queryItems,
-                   let encodedUrl = queryItems.first(where: { $0.name == "url" })?.value,
-                   let decodedData = Data(base64Encoded: encodedUrl),
-                   let decodedUrlString = String(data: decodedData, encoding: .utf8),
-                   let decodedUrl = URL(string: decodedUrlString) {
-                    processedUrls = [decodedUrl]
-                } else {
-                    return
-                }
+    static func unwrappedURLs(_ urls: [URL]) -> [URL]? {
+        let unwrapped = urls.compactMap { url -> URL? in
+            guard url.scheme?.lowercased() == "linkyard", url.host?.lowercased() == "open" else {
+                return url
             }
+
+            guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+                  let encodedUrl = components.queryItems?.first(where: { $0.name == "url" })?.value,
+                  let decodedData = Data(base64Encoded: encodedUrl),
+                  let decodedUrlString = String(data: decodedData, encoding: .utf8),
+                  let decodedUrl = URL(string: decodedUrlString),
+                  ["http", "https"].contains(decodedUrl.scheme?.lowercased()) else {
+                return nil
+            }
+
+            return decodedUrl
+        }
+
+        return unwrapped.isEmpty ? nil : unwrapped
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard let processedUrls = Self.unwrappedURLs(urls) else {
+            return
         }
 
         let sourceContext = SourceRuleContext(application: lastSourceApplication)

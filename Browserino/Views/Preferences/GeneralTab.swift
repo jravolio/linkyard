@@ -55,22 +55,24 @@ struct GeneralTab: View {
         key.hasPrefix("SU")
     }
 
+    static func isBackedUpKey(_ key: String) -> Bool {
+        !isUpdaterKey(key) &&
+        !key.contains("NS") &&
+        !key.contains("com.apple.") &&
+        !key.contains("Apple") &&
+        !key.contains("METAL") &&
+        !key.contains("KB_") &&
+        !key.contains("cloud.") &&
+        !key.starts(with: "_") &&
+        !key.starts(with: "AK") &&
+        key != "shouldShowRSVPDataDetectors" &&
+        key != "MultipleSessionEnabled" &&
+        key != "WebAutomaticSpellingCorrectionEnabled" &&
+        key != "Country"
+    }
+
     static func exportedSettings(from defaults: UserDefaults = .standard) -> [String: Any] {
-        defaults.dictionaryRepresentation().filter { key, _ in
-            !isUpdaterKey(key) &&
-            !key.contains("NS") &&
-            !key.contains("com.apple.") &&
-            !key.contains("Apple") &&
-            !key.contains("METAL") &&
-            !key.contains("KB_") &&
-            !key.contains("cloud.") &&
-            !key.starts(with: "_") &&
-            !key.starts(with: "AK") &&
-            key != "shouldShowRSVPDataDetectors" &&
-            key != "MultipleSessionEnabled" &&
-            key != "WebAutomaticSpellingCorrectionEnabled" &&
-            key != "Country"
-        }
+        defaults.dictionaryRepresentation().filter { key, _ in isBackedUpKey(key) }
     }
 
     func exportSettings() {
@@ -88,12 +90,15 @@ struct GeneralTab: View {
                 return
             }
             
-            let defaults = UserDefaults.standard
-            for (key, value) in settings {
-                defaults.set(value, forKey: key)
-            }
+            Self.importSettings(settings)
         } catch {
             print("Failed to import settings: \(error.localizedDescription)")
+        }
+    }
+
+    static func importSettings(_ settings: [String: Any], into defaults: UserDefaults = .standard) {
+        for (key, value) in settings where isBackedUpKey(key) {
+            defaults.set(value, forKey: key)
         }
     }
 

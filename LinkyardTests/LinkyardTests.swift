@@ -84,8 +84,45 @@ final class BrowserLinkTests: XCTestCase {
         XCTAssertEqual(ChromiumProfileUtil.source(for: ChromiumProfileUtil.heliumBundleID)?.kind, .chromium)
     }
 
+    func testALinkWithoutASchemeNeverReachesTheBrowsersCommandLine() {
+        let urls = [URL(string: "--renderer-cmd-prefix=/tmp/x")!, URL(string: "https://example.com")!]
+        XCTAssertEqual(BrowserUtil.launchArguments(["--profile-directory=Default"], urls: urls), ["--profile-directory=Default", "https://example.com"])
+    }
+
     func testAppleScriptStringsEscapeQuotesAndBackslashes() {
         XCTAssertEqual(BrowserUtil.escapeAppleScriptString(#"say "hi" \ bye"#), #"say \"hi\" \\ bye"#)
+    }
+}
+
+final class LinkyardSchemeTests: XCTestCase {
+    private func wrapped(_ target: String) -> URL {
+        URL(string: "linkyard://open?url=\(Data(target.utf8).base64EncodedString())")!
+    }
+
+    func testUnwrapsAWebLink() {
+        for link in ["https://example.com/a?b=c", "HTTP://example.com"] {
+            XCTAssertEqual(AppDelegate.unwrappedURLs([wrapped(link)]), [URL(string: link)!])
+        }
+    }
+
+    func testDropsATargetThatIsNotAWebLink() {
+        let links = ["--renderer-cmd-prefix=/tmp/x", "file:///etc/hosts", "javascript:alert(1)"].map(wrapped) +
+            [URL(string: "linkyard://open?url=not-base64!")!, URL(string: "linkyard://open")!]
+        for link in links {
+            XCTAssertNil(AppDelegate.unwrappedURLs([link]), link.absoluteString)
+        }
+    }
+
+    func testUnwrapsEveryLinkyardLinkInABatchWhateverItsCase() {
+        let upper = URL(string: wrapped("https://b.com").absoluteString.replacingOccurrences(of: "linkyard://open", with: "LINKYARD://OPEN"))!
+        let batch = [wrapped("https://a.com"), upper, wrapped("--renderer-cmd-prefix=/tmp/x"), URL(string: "https://c.com")!]
+        XCTAssertEqual(AppDelegate.unwrappedURLs(batch), ["https://a.com", "https://b.com", "https://c.com"].map { URL(string: $0)! })
+    }
+
+    func testLeavesOtherLinksAlone() {
+        let links = [URL(string: "https://example.com")!, URL(string: "https://example.org")!]
+        XCTAssertEqual(AppDelegate.unwrappedURLs(links), links)
+        XCTAssertEqual(AppDelegate.unwrappedURLs([links[0]]), [links[0]])
     }
 }
 
@@ -822,6 +859,19 @@ final class SettingsBackupTests: XCTestCase {
         XCTAssertNil(settings["SULastCheckTime"])
         XCTAssertNil(settings["SUEnableAutomaticChecks"])
         XCTAssertTrue(JSONSerialization.isValidJSONObject(settings))
+    }
+
+    func testAnImportOnlyWritesWhatAnExportHolds() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        GeneralTab.importSettings([
+            "rules": "[]",
+            "SUEnableAutomaticChecks": false,
+            "SUFeedURL": "https://example.com/appcast.xml",
+            "NSQuitAlwaysKeepsWindows": true,
+            "AppleLanguages": ["fr"],
+        ], into: defaults)
+
+        XCTAssertEqual(defaults.persistentDomain(forName: suite) as? [String: String], ["rules": "[]"])
     }
 
     func testAResetKeepsTheUpdateChoice() throws {

@@ -7,6 +7,13 @@ Linkyard is a modified version of [Browserino](https://github.com/AlexStrNik/Bro
 ### Added
 - A Prism picker effect, after the animation OpenBot plays when you restart it to update: a rainbow ring spreads from the pointer, reveals the picker behind it and bends it like glass as it passes.
 
+### Changed
+- Releases run with macOS's hardened runtime, so another app can't start Linkyard with its own code injected (through `DYLD_INSERT_LIBRARIES`) to use Linkyard's Accessibility and Automation permissions.
+
+### Fixed
+- A `linkyard://open` link only opens an http or https link, and it's unwrapped whatever its case and however many links arrive at once. A web page could send other text through it, and Linkyard put it on the browser's command line as a switch when opening it in a Chrome or Helium profile or in a private window.
+- Importing settings skips the keys an export leaves out, such as Sparkle's, so a settings file someone sends you can't turn off update checks.
+
 ## 1.3.2 - 2026-10-31
 
 ### Added
