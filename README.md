@@ -127,6 +127,17 @@ No. The first time Linkyard starts, it copies your Browserino browsers, profiles
 Window-title rules need Accessibility access. Linkyard keeps it across updates from 1.3.0 on, but macOS turns it off for a build of its own, such as one you build yourself or any version before 1.3.0. Open Settings → Permissions: if Accessibility isn't allowed, click Allow… and switch Linkyard on in System Settings.
 </details>
 
+<details>
+<summary><b>Can Slack links open in the Slack app?</b></summary>
+
+Yes, with a rewrite. A Slack web link like `https://app.slack.com/client/T123/C456` opens in a browser, but Slack's [deep links](https://docs.slack.dev/interactivity/deep-linking) open the app. In Settings → Rules, add a rewrite:
+
+- Pattern: `^https://app\.slack\.com/client/(T\w+)/(C\w+).*`
+- Replacement: `slack://channel?team=$1&id=$2`
+
+Rewrites run before your rules, and a link rewritten to another scheme, like `slack://`, opens in the app for that scheme. The same works for any app with links of its own.
+</details>
+
 ## 🤝 Contributing
 
 Issues and pull requests are welcome. If your change touches a browser integration, say which browser and version you tested with.

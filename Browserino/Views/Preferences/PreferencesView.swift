@@ -151,6 +151,7 @@ private struct SettingsSidebar: View {
 
     @AppStorage("browsers") private var browsers: [URL] = []
     @AppStorage("rules") private var rules: [Rule] = []
+    @AppStorage("rewrites") private var rewrites: [Rewrite] = []
     @AppStorage("apps") private var apps: [App] = []
     @AppStorage("chromeProfiles") private var chromeProfiles: [ChromeProfile] = []
     @AppStorage("arcProfiles") private var arcProfiles: [ChromeProfile] = []
@@ -171,6 +172,7 @@ private struct SettingsSidebar: View {
                     (ChromiumProfileUtil.heliumSource, heliumProfiles),
                 ].filter { ChromiumProfileUtil.appURL(for: $0.0) != nil },
                 rules: rules,
+                rewrites: rewrites,
                 apps: apps
             )
         )

@@ -39,6 +39,7 @@ extension Rule {
 
 struct RulesTab: View {
     @AppStorage("rules") private var rules: [Rule] = []
+    @AppStorage("rewrites") private var rewrites: [Rewrite] = []
     @AppStorage("chromeProfiles") private var chromeProfiles: [ChromeProfile] = []
     @AppStorage("arcProfiles") private var arcProfiles: [ChromeProfile] = []
     @AppStorage("diaProfiles") private var diaProfiles: [ChromeProfile] = []
@@ -47,6 +48,8 @@ struct RulesTab: View {
 
     @State private var editor: ListEditor?
     @State private var draggedRow: Int?
+    @State private var rewriteEditor: ListEditor?
+    @State private var draggedRewrite: Int?
     @State private var accessibilityGranted: Bool?
     @Environment(\.openSettingsItem) private var openSettingsItem
 
@@ -64,6 +67,57 @@ struct RulesTab: View {
         let profiles = profilesByBundleID
 
         SettingsForm {
+            Section {
+                if rewrites.isEmpty {
+                    Text("No rewrites yet, so your rules see links as they are.")
+                        .foregroundStyle(.secondary)
+                }
+
+                ForEach(Array(rewrites.enumerated()), id: \.offset) { index, rewrite in
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(rewrite.pattern)
+                                .font(.body.monospaced())
+                                .lineLimit(1)
+                            Text("Becomes \(rewrite.replacement)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                        }
+
+                        Spacer()
+
+                        Button("Edit…") {
+                            rewriteEditor = .existing(index)
+                        }
+                        .accessibilityLabel("Edit rewrite \(rewrite.pattern)")
+                    }
+                    .contextMenu {
+                        Button("Edit…") {
+                            rewriteEditor = .existing(index)
+                        }
+                        Button("Delete", role: .destructive) {
+                            rewrites.remove(at: index)
+                        }
+                    }
+                    .reorderable(at: index, count: rewrites.count, draggedRow: $draggedRewrite) { rewrites.move(from: $0, to: $1) }
+                    .settingsItem(SettingsItemID.rewrite(index))
+                }
+            } header: {
+                HStack {
+                    Text("Rewrites")
+                    Spacer()
+                    Button {
+                        rewriteEditor = .new
+                    } label: {
+                        Label("Add Rewrite", systemImage: "plus")
+                    }
+                    .settingsItem("rewrites.add")
+                }
+            } footer: {
+                Text("Rewrites change a link before your rules see it, from top to bottom. A link rewritten to another scheme, like slack://, opens in the app for that scheme.")
+            }
+
             if accessibilityGranted == false && rules.contains(where: \.readsWindowTitle) {
                 Section {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -149,6 +203,25 @@ struct RulesTab: View {
                     }, onDelete: {
                         rules.remove(at: index)
                         self.editor = nil
+                    })
+                }
+            }
+        }
+        .sheet(item: $rewriteEditor) { editor in
+            switch editor {
+            case .new:
+                RewriteForm(rewrite: nil, onCancel: { rewriteEditor = nil }, onSave: {
+                    rewrites.append($0)
+                    rewriteEditor = nil
+                })
+            case .existing(let index):
+                if rewrites.indices.contains(index) {
+                    RewriteForm(rewrite: rewrites[index], onCancel: { rewriteEditor = nil }, onSave: {
+                        rewrites[index] = $0
+                        rewriteEditor = nil
+                    }, onDelete: {
+                        rewrites.remove(at: index)
+                        rewriteEditor = nil
                     })
                 }
             }

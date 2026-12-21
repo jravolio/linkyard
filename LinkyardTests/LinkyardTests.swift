@@ -266,6 +266,7 @@ final class SettingsSearchTests: XCTestCase {
             browsers: [],
             profiles: [(ChromiumProfileUtil.diaSource, [ChromeProfile(directoryName: "Work", displayName: "Work")])],
             rules: [Rule(regex: ".*", app: dia, profileDirectory: "Work", sourceApp: slack, sourceWindowTitleRegex: "Acme")],
+            rewrites: [Rewrite(pattern: #"^https://mobile\.example\.com/"#, replacement: "https://example.com/")],
             apps: [App(host: "figma.com", schemeOverride: "", app: URL(fileURLWithPath: "/Applications/Figma.app"))]
         )
     }
@@ -282,6 +283,8 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertTrue(work.contains { $0.id == "rule.0" })
         XCTAssertEqual(SettingsSearch.results(for: "figma", in: index).first?.id, "app.0")
         XCTAssertTrue(SettingsSearch.results(for: "acme", in: index).contains { $0.id == "rule.0" })
+        XCTAssertEqual(SettingsSearch.results(for: "mobile", in: index).first?.id, "rewrite.0")
+        XCTAssertEqual(SettingsSearch.results(for: "rewrite", in: index).first?.id, "rewrites.add")
     }
 
     func testEveryWordMustMatchAndCaseDoesNotMatter() {
@@ -583,8 +586,8 @@ final class AppleEventsBrowserTests: XCTestCase {
         let chrome = try app("Google Chrome", ChromiumProfileUtil.chromeBundleID)
         let dia = try app("Dia", ChromiumProfileUtil.diaBundleID)
 
-        let withoutDia = SettingsSearch.index(browsers: [chrome], profiles: [], rules: [], apps: [])
-        let withDia = SettingsSearch.index(browsers: [chrome, dia], profiles: [], rules: [], apps: [])
+        let withoutDia = SettingsSearch.index(browsers: [chrome], profiles: [], rules: [], rewrites: [], apps: [])
+        let withDia = SettingsSearch.index(browsers: [chrome, dia], profiles: [], rules: [], rewrites: [], apps: [])
 
         XCTAssertFalse(withoutDia.contains { $0.pane == .permissions && $0.id.hasPrefix("permissions.automation") })
         XCTAssertEqual(SettingsSearch.results(for: "control dia", in: withDia).first?.pane, .permissions)
@@ -594,7 +597,7 @@ final class AppleEventsBrowserTests: XCTestCase {
         let dia = try app("Dia", ChromiumProfileUtil.diaBundleID)
         let arc = try app("Arc", ChromiumProfileUtil.arcBundleID)
 
-        let ids = SettingsSearch.index(browsers: [dia, arc], profiles: [], rules: [], apps: []).map(\.id)
+        let ids = SettingsSearch.index(browsers: [dia, arc], profiles: [], rules: [], rewrites: [], apps: []).map(\.id)
 
         XCTAssertEqual(Set(ids).count, ids.count)
         XCTAssertTrue(ids.contains("permissions.automation.\(ChromiumProfileUtil.arcBundleID)"))
@@ -870,5 +873,159 @@ final class BrowserinoImportTests: XCTestCase {
 
         BrowserinoImport.importIfNeeded(into: defaults, from: browserinoName)
         XCTAssertEqual(defaults.string(forKey: "browsers"), #"["file:///Applications/Zen.app/"]"#)
+    }
+}
+
+final class RewriteTests: XCTestCase {
+    private let slack = Rewrite(pattern: #"^https://app\.slack\.com/client/(T\w+)/(C\w+).*"#, replacement: "slack://channel?team=$1&id=$2")
+
+    private func url(_ string: String) -> URL {
+        URL(string: string)!
+    }
+
+    func testARewriteReplacesTheMatchUsingItsTemplate() {
+        XCTAssertEqual([slack].apply(to: url("https://app.slack.com/client/T123/C456")), url("slack://channel?team=T123&id=C456"))
+        XCTAssertEqual([slack].apply(to: url("https://app.slack.com/client/T123/C456/thread/C456-1712345678.000100")), url("slack://channel?team=T123&id=C456"))
+    }
+
+    func testRewritesRunInOrderEachOnTheLastOnesResult() {
+        let toDesktop = Rewrite(pattern: #"^https://mobile\.example\.com/"#, replacement: "https://example.com/")
+        let toDocs = Rewrite(pattern: #"^https://example\.com/(\w+)$"#, replacement: "https://example.com/docs/$1")
+        let link = url("https://mobile.example.com/setup")
+
+        XCTAssertEqual([toDesktop, toDocs].apply(to: link), url("https://example.com/docs/setup"))
+        XCTAssertEqual([toDocs, toDesktop].apply(to: link), url("https://example.com/setup"))
+    }
+
+    func testEachRewriteRunsOnceEvenWhenItsResultMatchesAgain() {
+        XCTAssertEqual([Rewrite(pattern: "/x$", replacement: "/x/x")].apply(to: url("https://example.com/x")), url("https://example.com/x/x"))
+    }
+
+    func testALinkNoRewriteMatchesIsUnchanged() {
+        XCTAssertEqual([slack].apply(to: url("https://example.com/acme")), url("https://example.com/acme"))
+    }
+
+    func testAPatternThatDoesNotCompileIsSkipped() {
+        let broken = Rewrite(pattern: "(", replacement: "https://example.com/")
+
+        XCTAssertEqual([broken, slack].apply(to: url("https://app.slack.com/client/T123/C456")), url("slack://channel?team=T123&id=C456"))
+    }
+
+    func testAResultThatIsNotALinkIsSkipped() {
+        let link = url("https://example.com/acme")
+
+        XCTAssertEqual([Rewrite(pattern: ".*", replacement: "not a link")].apply(to: link), link)
+        XCTAssertEqual([Rewrite(pattern: #"^https://example\.com"#, replacement: "https://")].apply(to: link), link)
+    }
+
+    func testThePatternIgnoresCase() {
+        XCTAssertEqual([slack].apply(to: url("https://APP.Slack.com/client/T123/C456")), url("slack://channel?team=T123&id=C456"))
+    }
+
+    func testOnlyALinkRewrittenToAnotherSchemeGoesToItsApp() {
+        let toDesktop = Rewrite(pattern: #"^https://mobile\.example\.com/"#, replacement: "https://example.com/")
+        let route = [slack, toDesktop].route([
+            url("https://app.slack.com/client/T123/C456"),
+            url("https://mobile.example.com/acme"),
+            url("file:///Users/Shared/Northwind.html"),
+        ])
+
+        XCTAssertEqual(route.apps, [url("slack://channel?team=T123&id=C456")])
+        XCTAssertEqual(route.links, [url("https://example.com/acme"), url("file:///Users/Shared/Northwind.html")])
+    }
+}
+
+final class RewriteRoutingTests: XCTestCase {
+    private final class RecordingAppDelegate: AppDelegate {
+        private(set) var opened: [String] = []
+
+        override func openInDefaultApp(_ url: URL) {
+            opened.append("app: \(url.absoluteString)")
+        }
+
+        override func open(_ urls: [URL], with rule: Rule) {
+            opened += urls.map { "rule: \($0.absoluteString)" }
+        }
+
+        override func showPicker(urls: [URL], isPreview: Bool) {
+            opened += urls.map { "picker: \($0.absoluteString)" }
+        }
+    }
+
+    private static var neverReleased: [AppDelegate] = []
+    private let suite = "linkyard-tests-\(UUID().uuidString)"
+    private let slack = Rewrite(pattern: #"^https://app\.slack\.com/client/(T\w+)/(C\w+).*"#, replacement: "slack://channel?team=$1&id=$2")
+    private let toDesktop = Rewrite(pattern: #"^https://mobile\.example\.com/"#, replacement: "https://example.com/")
+
+    override func tearDown() {
+        UserDefaults().removePersistentDomain(forName: suite)
+    }
+
+    private func delegate(rewrites: [Rewrite], rules: [Rule] = []) throws -> RecordingAppDelegate {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.set(rewrites.rawValue, forKey: "rewrites")
+        defaults.set(rules.rawValue, forKey: "rules")
+        let delegate = RecordingAppDelegate(defaults: defaults)
+        Self.neverReleased.append(delegate)
+        return delegate
+    }
+
+    private func open(_ links: [String], rewrites: [Rewrite], rules: [Rule] = []) throws -> [String] {
+        let delegate = try delegate(rewrites: rewrites, rules: rules)
+        delegate.application(NSApplication.shared, open: try links.map { try XCTUnwrap(URL(string: $0)) })
+        return delegate.opened
+    }
+
+    func testASlackLinkRewrittenToSlackOpensInTheSlackAppWithoutThePicker() throws {
+        XCTAssertEqual(
+            try open(["https://app.slack.com/client/T123/C456"], rewrites: [toDesktop, slack]),
+            ["app: slack://channel?team=T123&id=C456"]
+        )
+    }
+
+    func testAWebLinkRewrittenToAnotherWebLinkReachesThePickerRewritten() throws {
+        XCTAssertEqual(
+            try open(["https://mobile.example.com/acme"], rewrites: [toDesktop, slack]),
+            ["picker: https://example.com/acme"]
+        )
+    }
+
+    func testRulesSeeTheRewrittenLink() throws {
+        let rules = [Rule(regex: #"^https://example\.com/acme$"#, app: URL(fileURLWithPath: "/Applications/Safari.app"))]
+
+        XCTAssertEqual(try open(["https://mobile.example.com/acme"], rewrites: [toDesktop], rules: rules), ["rule: https://example.com/acme"])
+        XCTAssertEqual(try open(["https://mobile.example.com/acme"], rewrites: [], rules: rules), ["picker: https://mobile.example.com/acme"])
+    }
+
+    func testAWrappedLinkIsRewrittenAfterItIsUnwrapped() throws {
+        var components = URLComponents(string: "linkyard://open")!
+        components.queryItems = [URLQueryItem(name: "url", value: Data("https://app.slack.com/client/T123/C456".utf8).base64EncodedString())]
+
+        XCTAssertEqual(try open([components.url!.absoluteString], rewrites: [slack]), ["app: slack://channel?team=T123&id=C456"])
+    }
+
+    func testOfSeveralLinksOnlyTheOneRewrittenToSlackSkipsThePicker() throws {
+        XCTAssertEqual(
+            try open(["https://app.slack.com/client/T123/C456", "https://example.com/acme"], rewrites: [slack]),
+            ["app: slack://channel?team=T123&id=C456", "picker: https://example.com/acme"]
+        )
+    }
+
+    func testTheLinkPathWithTwoRewritesStaysWellUnderFiftyMilliseconds() throws {
+        let rules = (0..<20).map { Rule(regex: #"^https://northwind\.example\.org/\#($0)/"#, app: URL(fileURLWithPath: "/Applications/Safari.app")) }
+        let link = try XCTUnwrap(URL(string: "https://mobile.example.com/acme/pull/42"))
+
+        for rewrites in [[], [slack, toDesktop]] {
+            let delegate = try delegate(rewrites: rewrites, rules: rules)
+            var times: [Double] = []
+            for _ in 0..<200 {
+                let start = DispatchTime.now().uptimeNanoseconds
+                delegate.application(NSApplication.shared, open: [link])
+                times.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000)
+            }
+            let median = times.sorted()[times.count / 2]
+            print(String(format: "LINK_PATH rewrites=%d first=%.3f ms median=%.3f ms max=%.3f ms", rewrites.count, times[0], median, times.max()!))
+            XCTAssertLessThan(median, 50)
+        }
     }
 }
