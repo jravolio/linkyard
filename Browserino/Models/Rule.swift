@@ -39,6 +39,10 @@ extension Rule {
             }
         }
 
+        guard app.isInstalledApp else {
+            return false
+        }
+
         if let titlePattern = windowTitlePattern {
             guard let title = windowTitle(),
                   let titleRegex = try? Regex(titlePattern).ignoresCase(),
