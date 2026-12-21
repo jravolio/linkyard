@@ -27,4 +27,8 @@ extension URL {
     var appDisplayName: String {
         Bundle(url: self)?.infoDictionary?["CFBundleName"] as? String ?? deletingPathExtension().lastPathComponent
     }
+
+    var isInstalledApp: Bool {
+        Bundle(url: self)?.executableURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+    }
 }

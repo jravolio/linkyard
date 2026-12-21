@@ -39,6 +39,7 @@ Linkyard is a tiny link router for macOS. Make it your default browser, and ever
 - ⌨️ **Keyboard first**: ↑↓ picks the identity, ←→ the browser, ↵ opens, ⇧↵ opens a private window, ⌥⌘C copies the link, Esc closes. Hold ⌘ while clicking a link to skip your rewrites and rules.
 - 🎯 **Opens where you look**: at the cursor or in the center of the screen, instantly or with an animation you can preview: Fade, Rise, Zoom, a Dia-style Glow, or one of eight effects, from a burn in reverse to a hologram scan or OpenBot's rainbow ring.
 - 🔎 **Searchable Settings**: find any setting, browser, profile, rule or app from the sidebar search.
+- ☁️ **Settings in a folder**: keep your settings in iCloud Drive, Dropbox or any folder you sync, and every Mac running Linkyard stays in step (Settings → General). Profile logos and the list of Arc spaces aren't in the file; each Mac keeps its own.
 - 🔄 **Updates itself**: Linkyard checks GitHub for a new release once a day and shows what changed; install it then, later, or let Linkyard install updates on its own. From 1.3.0 on, permissions you allowed stay allowed. **Check for Updates…** is in the menu bar.
 - 🔁 **Coming from Browserino?** Linkyard imports your Browserino settings the first time it starts.
 
@@ -136,6 +137,18 @@ Yes, with a rewrite. A Slack web link like `https://app.slack.com/client/T123/C4
 - Replacement: `slack://channel?team=$1&id=$2`
 
 Rewrites run before your rules, and a link rewritten to another scheme, like `slack://`, opens in the app for that scheme. The same works for any app with links of its own.
+</details>
+
+<details>
+<summary><b>Can Linkyard open everything in one browser and show the picker only when I ask?</b></summary>
+
+Yes. In Settings → Rules, add a rule with the pattern `.*` (it shows as "Any link") that opens your usual browser and profile, and drag it to the bottom so your other rules are checked first. Every link then opens there without the picker. Hold ⌘ while you click a link to get the picker for that one.
+</details>
+
+<details>
+<summary><b>Why do some apps' sign-in windows open in Safari?</b></summary>
+
+Some apps sign you in through a system sign-in window instead of a plain link. macOS shows that window in the default browser only if the browser can finish the sign-in itself and hand the result back to the app. Linkyard passes links on to other browsers, so it can't, and macOS uses Safari for those windows. Links you click still come to Linkyard.
 </details>
 
 ## 🤝 Contributing

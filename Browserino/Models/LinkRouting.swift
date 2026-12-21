@@ -52,18 +52,20 @@ enum LinkRouting {
     }
 
     private static func unwrap(_ url: URL) -> URL? {
-        guard url.scheme == "linkyard" && url.host == "open" else {
+        guard url.scheme?.lowercased() == "linkyard", url.host?.lowercased() == "open" else {
             return url
         }
 
         guard let encoded = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "url" })?.value,
               let data = Data(base64Encoded: encoded),
-              let string = String(data: data, encoding: .utf8)
+              let string = String(data: data, encoding: .utf8),
+              let decoded = URL(string: string),
+              ["http", "https"].contains(decoded.scheme?.lowercased())
         else {
             return nil
         }
 
-        return URL(string: string)
+        return decoded
     }
 }
 

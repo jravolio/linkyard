@@ -33,6 +33,7 @@ enum SettingsSearch {
         SettingsSearchItem(id: "general.menuBar", pane: .general, title: "Show in menu bar", keywords: ["icon", "status bar"]),
         SettingsSearchItem(id: "general.updates", pane: .general, title: "Check for updates", keywords: ["update", "upgrade", "new version", "sparkle", "release"]),
         SettingsSearchItem(id: "general.backup", pane: .general, title: "Export or import settings", keywords: ["backup", "restore", "file", "json"]),
+        SettingsSearchItem(id: "general.settingsFolder", pane: .general, title: "Keep settings in a folder", keywords: ["sync", "icloud", "dropbox", "other mac", "backup", "file", "json"]),
         SettingsSearchItem(id: "general.reset", pane: .general, title: "Reset all settings", keywords: ["clear", "erase", "delete"]),
         SettingsSearchItem(id: "picker.position", pane: .picker, title: "Where the picker opens", keywords: ["position", "pointer", "cursor", "center", "screen"]),
         SettingsSearchItem(
@@ -58,6 +59,7 @@ enum SettingsSearch {
 
     static func index(
         browsers: [URL],
+        hiddenBrowsers: [URL] = [],
         profiles: [(source: ChromiumProfileSource, profiles: [ChromeProfile])],
         rules: [Rule],
         rewrites: [Rewrite],
@@ -65,7 +67,7 @@ enum SettingsSearch {
     ) -> [SettingsSearchItem] {
         var items = settings
 
-        for browser in browsers where Bundle(url: browser)?.bundleIdentifier != nil {
+        for browser in BrowserUtil.firstCopyOfEachBrowser(browsers, hidden: hiddenBrowsers) {
             items.append(SettingsSearchItem(id: SettingsItemID.browser(browser), pane: .browsers, title: browser.appDisplayName, detail: "Browser"))
         }
 

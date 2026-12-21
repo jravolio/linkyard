@@ -7,7 +7,7 @@ import AppKit
 import ApplicationServices
 
 enum AccessibilityPermission {
-    private static let promptedKey = "sourceDetectionAccessibilityPrompted"
+    static let promptedKey = "sourceDetectionAccessibilityPrompted"
 
     /// macOS drops the permission when the code signature changes (ad-hoc builds, and the move to a certificate in 1.3.0); the version check runs before the slow AXIsProcessTrusted.
     static func promptIfNeeded(rules: [Rule]) {
