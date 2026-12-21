@@ -877,6 +877,22 @@ final class TrackingParametersTests: XCTestCase {
         }
     }
 
+    func testDropsEmptyItemsOnlyWhenSomethingWasRemoved() {
+        XCTAssertEqual(removing("https://example.com/?&utm_source=x"), "https://example.com/")
+        XCTAssertEqual(removing("https://example.com/p?utm_source=x&&a=1"), "https://example.com/p?a=1")
+        XCTAssertEqual(removing("https://example.com/p?a=1&&b=2"), "https://example.com/p?a=1&&b=2")
+    }
+
+    func testTheRuleFormTestsTheLinkRulesWillSee() throws {
+        let regex = try Regex(#"^https://example\.org/page\?a=1$"#).ignoresCase()
+        let link = "https://example.org/page?a=1&utm_source=x"
+
+        XCTAssertTrue(RuleForm.testLink(link, matches: regex, removingTrackingParameters: true))
+        XCTAssertFalse(RuleForm.testLink(link, matches: regex, removingTrackingParameters: false))
+        XCTAssertFalse(RuleForm.testLink(link, matches: try Regex("utm_source").ignoresCase(), removingTrackingParameters: true))
+        XCTAssertTrue(RuleForm.testLink("not a link utm_source", matches: try Regex("utm_source").ignoresCase(), removingTrackingParameters: true))
+    }
+
     func testLeavesLinksThatAreNotHTTPAlone() {
         for link in ["mailto:a@example.com?utm_source=x", "ftp://example.com/?utm_source=x", "linkyard://open?utm_source=x"] {
             XCTAssertEqual(removing(link), link)

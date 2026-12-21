@@ -33,6 +33,7 @@ struct RuleForm: View {
     @AppStorage("heliumProfilesEnabled") private var heliumProfilesEnabled: Bool = true
     @AppStorage("shortcuts") private var shortcuts: [String: String] = [:]
     @AppStorage("browsers") private var browsers: [URL] = []
+    @AppStorage(TrackingParameters.settingKey) private var removeTrackingParameters = false
 
     @State private var openWithPresented = false
     @State private var sourceAppPresented = false
@@ -57,7 +58,12 @@ struct RuleForm: View {
     }
     
     private var testLinkMatches: Bool {
-        compiledRegex.map { testLink.firstMatch(of: $0) != nil } ?? false
+        Self.testLink(testLink, matches: compiledRegex, removingTrackingParameters: removeTrackingParameters)
+    }
+
+    static func testLink(_ link: String, matches regex: Regex<AnyRegexOutput>?, removingTrackingParameters: Bool) -> Bool {
+        let seen = removingTrackingParameters ? URL(string: link).map { TrackingParameters.removing(from: $0).absoluteString } ?? link : link
+        return regex.map { seen.firstMatch(of: $0) != nil } ?? false
     }
 
     private func profileSettings(for bundleID: String) -> (profiles: [ChromeProfile], enabled: Bool)? {

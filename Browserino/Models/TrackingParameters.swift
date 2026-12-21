@@ -21,7 +21,8 @@ enum TrackingParameters {
             return url
         }
 
-        components.percentEncodedQueryItems = kept.isEmpty ? nil : kept
+        let remaining = kept.filter { !$0.name.isEmpty || $0.value != nil }
+        components.percentEncodedQueryItems = remaining.isEmpty ? nil : remaining
         return components.url ?? url
     }
 
