@@ -112,7 +112,7 @@ enum SettingsSearch {
                 id: SettingsItemID.rewrite(index),
                 pane: .rules,
                 title: rewrite.pattern,
-                detail: "Becomes \(rewrite.replacement)",
+                detail: rewrite.replacement.isEmpty ? "Removes the match" : "Becomes \(rewrite.replacement)",
                 keywords: ["rewrite"]
             ))
         }

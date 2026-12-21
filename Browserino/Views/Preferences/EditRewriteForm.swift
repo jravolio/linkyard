@@ -90,9 +90,15 @@ struct RewriteForm: View {
                         .font(.body.monospaced())
                         .textSelection(.enabled)
                     if !url.isWebLink, let scheme = url.scheme {
-                        Text("Opens in the app for \(scheme) links, without your rules.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        if NSWorkspace.shared.urlForApplication(toOpen: url) != nil {
+                            Text("Opens in the app for \(scheme) links, without your rules.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text("No app on this Mac opens \(scheme) links, so the link goes on unchanged.")
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                        }
                     }
                 }
             } else {

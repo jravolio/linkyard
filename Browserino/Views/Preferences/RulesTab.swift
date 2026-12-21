@@ -79,10 +79,16 @@ struct RulesTab: View {
                             Text(rewrite.pattern)
                                 .font(.body.monospaced())
                                 .lineLimit(1)
-                            Text("Becomes \(rewrite.replacement)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(2)
+                            Group {
+                                if rewrite.replacement.isEmpty {
+                                    Text("Removes the match")
+                                } else {
+                                    Text("Becomes \(rewrite.replacement)")
+                                }
+                            }
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
                         }
 
                         Spacer()
@@ -182,7 +188,7 @@ struct RulesTab: View {
                     .settingsItem("rules.add")
                 }
             } footer: {
-                Text("Rules are checked from top to bottom, and the first one that matches opens the link without the picker. Drag a rule by its handle to change the order. Hold ⌘ when you click a link to skip your rules.")
+                Text("Rules are checked from top to bottom, and the first one that matches opens the link without the picker. Drag a rule by its handle to change the order. Hold ⌘ when you click a link to skip your rewrites and rules.")
             }
         }
         .onAppear(perform: refreshAccessibility)

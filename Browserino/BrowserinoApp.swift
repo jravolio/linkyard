@@ -235,15 +235,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
 
         let isSingleLink = processedUrls.count == 1
-        let rewritten = rewrites.route(processedUrls)
-        rewritten.apps.forEach(openInDefaultApp)
-        processedUrls = rewritten.links
-        if processedUrls.isEmpty {
-            return
+        let shouldBypassRules = isCommandKeyPressed()
+        if !shouldBypassRules {
+            let rewritten = rewrites.route(processedUrls, hasApp: hasApp(for:))
+            rewritten.apps.forEach(openInDefaultApp)
+            processedUrls = rewritten.links
+            if processedUrls.isEmpty {
+                return
+            }
         }
 
         let sourceContext = SourceRuleContext(application: lastSourceApplication)
-        let shouldBypassRules = isCommandKeyPressed()
 
         if isSingleLink && !shouldBypassRules {
             let urlString = processedUrls.first!.absoluteString
@@ -265,6 +267,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func openInDefaultApp(_ url: URL) {
         NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    func hasApp(for url: URL) -> Bool {
+        NSWorkspace.shared.urlForApplication(toOpen: url) != nil
     }
 
     /// Opens the picker with a sample link, without rules, so Settings can preview the animation.
@@ -338,7 +344,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return view
     }
 
-    private func isCommandKeyPressed() -> Bool {
+    func isCommandKeyPressed() -> Bool {
         NSEvent.modifierFlags
             .intersection(.deviceIndependentFlagsMask)
             .contains(.command)

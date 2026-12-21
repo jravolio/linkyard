@@ -55,13 +55,17 @@ extension Array where Element == Rewrite {
         }
     }
 
-    func route(_ urls: [URL]) -> (apps: [URL], links: [URL]) {
+    func route(_ urls: [URL], hasApp: (URL) -> Bool) -> (apps: [URL], links: [URL]) {
         var apps: [URL] = []
         var links: [URL] = []
         for url in urls {
             let rewritten = apply(to: url)
             if rewritten != url && !rewritten.isWebLink {
-                apps.append(rewritten)
+                if hasApp(rewritten) {
+                    apps.append(rewritten)
+                } else {
+                    links.append(url)
+                }
             } else {
                 links.append(rewritten)
             }

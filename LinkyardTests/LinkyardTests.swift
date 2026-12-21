@@ -287,6 +287,15 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertEqual(SettingsSearch.results(for: "rewrite", in: index).map(\.id), ["rewrites.add", "rewrite.0"])
     }
 
+    func testARewriteWithAnEmptyReplacementSaysItRemovesTheMatch() {
+        let rewrites = [Rewrite(pattern: #"\?utm_source=\w+"#, replacement: ""), .mobileToDesktop]
+        let details = SettingsSearch.index(browsers: [], profiles: [], rules: [], rewrites: rewrites, apps: [])
+            .filter { $0.id.hasPrefix("rewrite.") }
+            .map(\.detail)
+
+        XCTAssertEqual(details, ["Removes the match", "Becomes \(Rewrite.mobileToDesktop.replacement)"])
+    }
+
     func testEveryWordMustMatchAndCaseDoesNotMatter() {
         XCTAssertTrue(SettingsSearch.results(for: "SLACK work", in: index).contains { $0.id == "rule.0" })
         XCTAssertTrue(SettingsSearch.results(for: "slack nothing", in: index).isEmpty)
@@ -939,8 +948,10 @@ final class RewriteTests: XCTestCase {
         let local = url("https://redirect.example.com/url?q=file:///Applications/Calculator.app")
         let web = url("https://redirect.example.com/url?q=https://example.com/acme")
 
-        XCTAssertEqual([unwrap].route([local, web]).apps, [])
-        XCTAssertEqual([unwrap].route([local, web]).links, [local, url("https://example.com/acme")])
+        let route = [unwrap].route([local, web], hasApp: { _ in true })
+
+        XCTAssertEqual(route.apps, [])
+        XCTAssertEqual(route.links, [local, url("https://example.com/acme")])
     }
 
     func testThePatternIgnoresCase() {
@@ -952,16 +963,33 @@ final class RewriteTests: XCTestCase {
             url("https://app.slack.com/client/T123/C456"),
             url("https://mobile.example.com/acme"),
             url("file:///Users/Shared/Northwind.html"),
-        ])
+        ], hasApp: { _ in true })
 
         XCTAssertEqual(route.apps, [url("slack://channel?team=T123&id=C456")])
         XCTAssertEqual(route.links, [url("https://example.com/acme"), url("file:///Users/Shared/Northwind.html")])
+    }
+
+    func testALinkRewrittenToASchemeNoAppOpensGoesOnAsItWas() {
+        let link = url("https://app.slack.com/client/T123/C456")
+        let route = [Rewrite.slack].route([link], hasApp: { _ in false })
+
+        XCTAssertEqual(route.apps, [])
+        XCTAssertEqual(route.links, [link])
     }
 }
 
 final class RewriteRoutingTests: XCTestCase {
     private final class RecordingAppDelegate: AppDelegate {
         private(set) var opened: [String] = []
+        var commandKeyPressed = false
+
+        override func isCommandKeyPressed() -> Bool {
+            commandKeyPressed
+        }
+
+        override func hasApp(for url: URL) -> Bool {
+            url.scheme == "slack"
+        }
 
         override func openInDefaultApp(_ url: URL) {
             opened.append("app: \(url.absoluteString)")
@@ -1031,6 +1059,24 @@ final class RewriteRoutingTests: XCTestCase {
             try open(["https://app.slack.com/client/T123/C456", "https://example.com/acme"], rewrites: [.slack]),
             ["app: slack://channel?team=T123&id=C456", "picker: https://example.com/acme"]
         )
+    }
+
+    func testHoldingCommandSkipsRewritesAsWellAsRules() throws {
+        let rules = [Rule(regex: #"^https://example\.com/acme$"#, app: URL(fileURLWithPath: "/Applications/Safari.app"))]
+        let delegate = try delegate(rewrites: [.slack, .mobileToDesktop], rules: rules)
+        delegate.commandKeyPressed = true
+
+        delegate.application(NSApplication.shared, open: [try XCTUnwrap(URL(string: "https://app.slack.com/client/T123/C456"))])
+        delegate.application(NSApplication.shared, open: [try XCTUnwrap(URL(string: "https://mobile.example.com/acme"))])
+
+        XCTAssertEqual(delegate.opened, ["picker: https://app.slack.com/client/T123/C456", "picker: https://mobile.example.com/acme"])
+    }
+
+    func testALinkRewrittenToASchemeNoAppOpensReachesRulesAsItWas() throws {
+        let toNowhere = Rewrite(pattern: #"^https://example\.com/(\w+)$"#, replacement: "northwind-notes://open?page=$1")
+        let rules = [Rule(regex: #"^https://example\.com/acme$"#, app: URL(fileURLWithPath: "/Applications/Safari.app"))]
+
+        XCTAssertEqual(try open(["https://example.com/acme"], rewrites: [toNowhere], rules: rules), ["rule: https://example.com/acme"])
     }
 
     func testRulesStillSkipSeveralLinksOpenedTogetherWhenOneGoesToAnApp() throws {
