@@ -6,6 +6,7 @@ Linkyard is a modified version of [Browserino](https://github.com/AlexStrNik/Bro
 
 ### Added
 - A Prism picker effect, after the animation OpenBot plays when you restart it to update: a rainbow ring spreads from the pointer, reveals the picker behind it and bends it like glass as it passes.
+- **Recent Links** in the menu bar: the last five links Linkyard received, newest first, whether a rule opened them or the picker showed them. Choosing one opens the picker for it again without checking rules, for when the picker was missed or closed too soon, as with sign-in links that apps and command-line tools open. The list is kept in memory only and is gone when Linkyard quits.
 
 ## 1.3.2 - 2026-10-31
 

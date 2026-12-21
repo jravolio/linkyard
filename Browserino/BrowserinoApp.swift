@@ -28,6 +28,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var statusMenu: NSMenu!
     let updates = Updates()
     var statusBarItem: NSStatusItem!
+    let recentLinks = RecentLinks()
+    lazy var recentLinksMenu = RecentLinksMenu(links: recentLinks) { [weak self] url in
+        self?.showPicker(urls: [url], isPreview: false)
+    }
+
+    init(rulesDefaults: UserDefaults = .standard) {
+        super.init()
+        _rules = AppStorage(wrappedValue: [], "rules", store: rulesDefaults)
+    }
     
     func applicationDidFinishLaunching(_ aNotification: Notification) {
         // Unit tests run inside the app; skip the setup that changes settings or shows permission prompts.
@@ -113,6 +122,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 
                 statusMenu = NSMenu()
                 
+                statusMenu!.addItem(recentLinksMenu.makeItem())
+                statusMenu!.addItem(.separator())
                 statusMenu!.addItem(preferences)
                 statusMenu!.addItem(checkForUpdates)
                 statusMenu!.addItem(.separator())
@@ -227,6 +238,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
         }
 
+        recentLinks.record(processedUrls)
+
         let sourceContext = SourceRuleContext(application: lastSourceApplication)
         let shouldBypassRules = isCommandKeyPressed()
 
@@ -250,11 +263,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     /// Opens the picker with a sample link, without rules, so Settings can preview the animation.
-    private func previewPicker() {
+    func previewPicker() {
         showPicker(urls: [URL(string: "https://github.com/jravolio/linkyard")!], isPreview: true)
     }
 
-    private func showPicker(urls: [URL], isPreview: Bool) {
+    func showPicker(urls: [URL], isPreview: Bool) {
         let animation = pickerAnimation.resolved
         let promptView = preparePicker(urls: urls, isPreview: isPreview, showsGlow: animation == .glow && selectorWindow?.isVisible != true)
         selectorWindow!.setFrame(NSRect(origin: selectorWindow!.frame.origin, size: promptView.fittingSize), display: false)
@@ -320,7 +333,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return view
     }
 
-    private func isCommandKeyPressed() -> Bool {
+    func isCommandKeyPressed() -> Bool {
         NSEvent.modifierFlags
             .intersection(.deviceIndependentFlagsMask)
             .contains(.command)

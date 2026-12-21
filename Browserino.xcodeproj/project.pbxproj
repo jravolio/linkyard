@@ -35,6 +35,7 @@
 		A1E7EA012F00000000000031 /* BrowserinoImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1E7EA012F00000000000032 /* BrowserinoImport.swift */; };
 		A1E7EA012F00000000000061 /* Permissions.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1E7EA012F00000000000062 /* Permissions.swift */; };
 		A1E7EA012F00000000000071 /* Updates.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1E7EA012F00000000000072 /* Updates.swift */; };
+		0FA826EF250B4CDA04F332B7 /* RecentLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86388DAB032A3ADB138B3395 /* RecentLinks.swift */; };
 		A1E7EA012F00000000000073 /* UpdatesSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1E7EA012F00000000000074 /* UpdatesSection.swift */; };
 		A1E7EA012F00000000000063 /* PermissionsTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1E7EA012F00000000000064 /* PermissionsTab.swift */; };
 		A1E7EA012F00000000000001 /* AppleEvents.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1E7EA012F00000000000002 /* AppleEvents.swift */; };
@@ -94,6 +95,7 @@
 		A1E7EA012F00000000000032 /* BrowserinoImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserinoImport.swift; sourceTree = "<group>"; };
 		A1E7EA012F00000000000062 /* Permissions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Permissions.swift; sourceTree = "<group>"; };
 		A1E7EA012F00000000000072 /* Updates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Updates.swift; sourceTree = "<group>"; };
+		86388DAB032A3ADB138B3395 /* RecentLinks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecentLinks.swift; sourceTree = "<group>"; };
 		A1E7EA012F00000000000074 /* UpdatesSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdatesSection.swift; sourceTree = "<group>"; };
 		A1E7EA012F00000000000064 /* PermissionsTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PermissionsTab.swift; sourceTree = "<group>"; };
 		A1E7EA012F00000000000002 /* AppleEvents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleEvents.swift; sourceTree = "<group>"; };
@@ -222,6 +224,7 @@
 				A1E7EA012F00000000000032 /* BrowserinoImport.swift */,
 				A1E7EA012F00000000000062 /* Permissions.swift */,
 				A1E7EA012F00000000000072 /* Updates.swift */,
+				86388DAB032A3ADB138B3395 /* RecentLinks.swift */,
 				A1E7EA012F00000000000002 /* AppleEvents.swift */,
 				664FDF212CE4AA6B009766AA /* BrowserUtil.swift */,
 			);
@@ -398,6 +401,7 @@
 				A1E7EA012F00000000000061 /* Permissions.swift in Sources */,
 				A1E7EA012F00000000000063 /* PermissionsTab.swift in Sources */,
 				A1E7EA012F00000000000071 /* Updates.swift in Sources */,
+				0FA826EF250B4CDA04F332B7 /* RecentLinks.swift in Sources */,
 				A1E7EA012F00000000000073 /* UpdatesSection.swift in Sources */,
 				A1E7EA012F00000000000001 /* AppleEvents.swift in Sources */,
 				989B17F72C16FD260039441B /* GeneralTab.swift in Sources */,

@@ -872,3 +872,179 @@ final class BrowserinoImportTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: "browsers"), #"["file:///Applications/Zen.app/"]"#)
     }
 }
+
+final class RecentLinksTests: XCTestCase {
+    private func link(_ path: String) -> URL {
+        URL(string: "https://example.com/\(path)")!
+    }
+
+    func testKeepsLinksNewestFirst() {
+        let recent = RecentLinks()
+        recent.record([link("a")])
+        recent.record([link("b")])
+
+        XCTAssertEqual(recent.urls, [link("b"), link("a")])
+    }
+
+    func testKeepsOnlyTheLastFiveLinks() {
+        let recent = RecentLinks()
+        for number in 1...7 {
+            recent.record([link("\(number)")])
+        }
+
+        XCTAssertEqual(recent.urls, [link("7"), link("6"), link("5"), link("4"), link("3")])
+    }
+
+    func testALinkThatArrivesAgainMovesToTheTopInsteadOfAppearingTwice() {
+        let recent = RecentLinks()
+        recent.record([link("a")])
+        recent.record([link("b")])
+        recent.record([link("c")])
+        recent.record([link("a")])
+
+        XCTAssertEqual(recent.urls, [link("a"), link("c"), link("b")])
+    }
+
+    func testLinksThatArriveTogetherAreAllKeptWithTheLastOnTop() {
+        let recent = RecentLinks()
+        recent.record([link("a"), link("b")])
+
+        XCTAssertEqual(recent.urls, [link("b"), link("a")])
+    }
+
+    func testMenuTitlesAreTheHostAndPath() {
+        XCTAssertEqual(RecentLinksMenu.title(for: URL(string: "https://github.com/acme/site?tab=readme#install")!), "github.com/acme/site")
+        XCTAssertEqual(RecentLinksMenu.title(for: URL(string: "https://example.com/")!), "example.com")
+        XCTAssertEqual(RecentLinksMenu.title(for: URL(string: "https://example.com/a%20b")!), "example.com/a b")
+        XCTAssertEqual(RecentLinksMenu.title(for: URL(fileURLWithPath: "/tmp/page.html")), "/tmp/page.html")
+    }
+
+    func testMenuTitlesDecodeTheHostLikeThePath() {
+        XCTAssertEqual(RecentLinksMenu.title(for: URL(string: "https://%E4%BE%8B%E3%81%88.jp/page")!), "例え.jp/page")
+    }
+
+    func testMenuTitlesLeaveOutControlAndTextDirectionCharacters() {
+        XCTAssertEqual(RecentLinksMenu.title(for: URL(string: "https://evil.example/%E2%80%AEmoc.elgoog/")!), "evil.example/moc.elgoog/")
+        XCTAssertEqual(RecentLinksMenu.title(for: URL(string: "https://example.com/one%0Atwo")!), "example.com/onetwo")
+    }
+
+    func testLongMenuTitlesAreShortenedInTheMiddle() {
+        let token = String(repeating: "x", count: 200)
+        let title = RecentLinksMenu.title(for: URL(string: "https://auth.northwind.example/magic/\(token)/done")!)
+
+        XCTAssertEqual(title.count, 60)
+        XCTAssertTrue(title.hasPrefix("auth.northwind.example/magic/"))
+        XCTAssertTrue(title.hasSuffix("xxx/done"))
+        XCTAssertTrue(title.contains("…"))
+    }
+}
+
+private final class PickerRecordingAppDelegate: AppDelegate {
+    var pickerRequests: [(urls: [URL], isPreview: Bool)] = []
+
+    override func showPicker(urls: [URL], isPreview: Bool) {
+        pickerRequests.append((urls, isPreview))
+    }
+
+    override func isCommandKeyPressed() -> Bool {
+        false
+    }
+}
+
+final class RecentLinksMenuTests: XCTestCase {
+    private static var delegatesNeverReleased: [AppDelegate] = []
+
+    private let suite = "linkyard-tests-\(UUID().uuidString)"
+    private var defaults: UserDefaults!
+    private var delegate: PickerRecordingAppDelegate!
+    private var pickerRequests: [(urls: [URL], isPreview: Bool)] { delegate.pickerRequests }
+
+    private let ruled = URL(string: "https://northwind.example/sign-in?token=abc")!
+    private let docs = URL(string: "https://example.com/docs")!
+    private let callback = URL(string: "https://acme.example/login/callback?code=123")!
+
+    override func setUpWithError() throws {
+        defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.set([Rule(regex: "northwind\\.example", app: URL(fileURLWithPath: "/nonexistent/Northwind Browser.app"))].rawValue, forKey: "rules")
+        delegate = PickerRecordingAppDelegate(rulesDefaults: defaults)
+        Self.delegatesNeverReleased.append(delegate)
+    }
+
+    override func tearDown() {
+        UserDefaults().removePersistentDomain(forName: suite)
+    }
+
+    private func wrapped(_ url: URL) -> URL {
+        URL(string: "linkyard://open?url=\(Data(url.absoluteString.utf8).base64EncodedString())")!
+    }
+
+    private func recentLinksMenu() throws -> NSMenu {
+        let item = delegate.recentLinksMenu.makeItem()
+        XCTAssertEqual(item.title, "Recent Links")
+        let menu = try XCTUnwrap(item.submenu)
+        try XCTUnwrap(menu.delegate).menuNeedsUpdate?(menu)
+        return menu
+    }
+
+    func testLinksFromTheLinkPathCanBeOpenedAgainFromTheMenuWithoutRules() throws {
+        delegate.application(NSApp, open: [ruled])
+        delegate.application(NSApp, open: [docs])
+        delegate.application(NSApp, open: [wrapped(callback)])
+        XCTAssertEqual(pickerRequests.map(\.urls), [[docs], [callback]])
+
+        let menu = try recentLinksMenu()
+        XCTAssertEqual(menu.items.map(\.title), ["acme.example/login/callback", "example.com/docs", "northwind.example/sign-in"])
+        XCTAssertEqual(menu.items.map(\.toolTip), [callback, docs, ruled].map(\.absoluteString))
+        XCTAssertTrue(menu.items.allSatisfy(\.isEnabled))
+
+        menu.performActionForItem(at: 2)
+        XCTAssertEqual(pickerRequests.last?.urls, [ruled])
+        XCTAssertEqual(pickerRequests.last?.isPreview, false)
+        XCTAssertEqual(delegate.recentLinks.urls, [callback, docs, ruled])
+    }
+
+    func testTheMenuSaysSoBeforeAnyLinkArrives() throws {
+        let menu = try recentLinksMenu()
+
+        XCTAssertEqual(menu.items.map(\.title), ["No Recent Links"])
+        XCTAssertFalse(menu.items[0].isEnabled)
+    }
+
+    func testTheMenuIsRebuiltWhenItOpens() throws {
+        let menu = try recentLinksMenu()
+        delegate.application(NSApp, open: [docs])
+        menu.delegate?.menuNeedsUpdate?(menu)
+
+        XCTAssertEqual(menu.items.map(\.title), ["example.com/docs"])
+    }
+
+    func testAWrappedLinkThatCannotBeDecodedIsNotRecorded() {
+        delegate.application(NSApp, open: [URL(string: "linkyard://open?url=not-base64")!])
+
+        XCTAssertEqual(delegate.recentLinks.urls, [])
+        XCTAssertEqual(pickerRequests.count, 0)
+    }
+
+    func testThePickerPreviewInSettingsIsNotRecorded() {
+        delegate.previewPicker()
+
+        XCTAssertEqual(pickerRequests.map(\.isPreview), [true])
+        XCTAssertEqual(delegate.recentLinks.urls, [])
+    }
+
+    func testTheLinkPathStaysFast() {
+        let rules = (1...20).map { Rule(regex: "client\($0)\\.example", app: URL(fileURLWithPath: "/nonexistent/Browser.app")) }
+        defaults.set(rules.rawValue, forKey: "rules")
+        let links = (1...500).map { URL(string: "https://example.com/page/\($0)")! }
+
+        let start = DispatchTime.now().uptimeNanoseconds
+        for link in links {
+            delegate.application(NSApp, open: [link])
+        }
+        let milliseconds = Double(DispatchTime.now().uptimeNanoseconds - start) / Double(links.count) / 1_000_000
+
+        print("Link path: \(String(format: "%.4f", milliseconds)) ms per link: unwrap, recording and 20 rules, with the picker stubbed")
+        XCTAssertEqual(pickerRequests.count, links.count)
+        XCTAssertLessThan(milliseconds, 50)
+    }
+}
