@@ -8,6 +8,10 @@ Linkyard is a modified version of [Browserino](https://github.com/AlexStrNik/Bro
 - A Prism picker effect, after the animation OpenBot plays when you restart it to update: a rainbow ring spreads from the pointer, reveals the picker behind it and bends it like glass as it passes.
 - Rewrites in Settings → Rules change a link before your rules see it: a regular expression and a replacement that can use what it matched (`$1`, `$2`), with a field to try a link before you save. A link rewritten to another scheme opens in the app for it, so a Slack web link can open in the Slack app (see the FAQ in the README); when no app opens that scheme, the link goes on as it was. Holding ⌘ while clicking a link skips rewrites as well as rules.
 
+### Fixed
+- Links that arrive together are no longer lost (Browserino issue 45). Links sent while the picker is open join the ones it shows instead of replacing them, so choosing a browser opens all of them; the bar under the list says how many links it holds, and copying copies them all, one per line. When one event carries several links, each is checked against your rules on its own, instead of rules and `linkyard://open` links being skipped for all of them.
+- An app shows once in the picker, and only when every link it holds is for that app, instead of once per link.
+
 ## 1.3.2 - 2026-10-31
 
 ### Added
