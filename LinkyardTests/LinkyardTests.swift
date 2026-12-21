@@ -274,6 +274,7 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertEqual(SettingsSearch.results(for: "login", in: index).first?.id, "general.launchAtLogin")
         XCTAssertTrue(SettingsSearch.results(for: "incognito", in: index).contains { $0.id == "browsers.private" })
         XCTAssertTrue(SettingsSearch.results(for: "glow", in: index).contains { $0.id == "picker.animation" })
+        XCTAssertEqual(SettingsSearch.results(for: "utm", in: index).first?.id, "general.trackingParameters")
     }
 
     func testFindsWhatTheUserSetUp() {
@@ -814,5 +815,93 @@ final class BrowserinoImportTests: XCTestCase {
 
         BrowserinoImport.importIfNeeded(into: defaults, from: browserinoName)
         XCTAssertEqual(defaults.string(forKey: "browsers"), #"["file:///Applications/Zen.app/"]"#)
+    }
+}
+
+final class TrackingParametersTests: XCTestCase {
+    private let suite = "linkyard-tests-\(UUID().uuidString)"
+
+    override func tearDown() {
+        UserDefaults().removePersistentDomain(forName: suite)
+    }
+
+    private func removing(_ link: String) -> String {
+        TrackingParameters.removing(from: URL(string: link)!).absoluteString
+    }
+
+    func testRemovesEveryUTMParameter() {
+        XCTAssertEqual(
+            removing("https://example.com/a?utm_source=x&utm_medium=email&utm_campaign=launch&utm_anything_else=1"),
+            "https://example.com/a"
+        )
+    }
+
+    func testRemovesEachKnownClickIdentifier() {
+        for name in TrackingParameters.names {
+            XCTAssertEqual(removing("https://example.com/?keep=1&\(name)=abc"), "https://example.com/?keep=1", name)
+        }
+        XCTAssertEqual(TrackingParameters.names.count, 21)
+    }
+
+    func testMatchesNamesIgnoringCase() {
+        XCTAssertEqual(removing("https://example.com/?UTM_Source=x&FBCLID=y&GClid=z&q=1"), "https://example.com/?q=1")
+    }
+
+    func testMatchesPercentEncodedNames() {
+        XCTAssertEqual(removing("https://example.com/?utm%5Fsource=x&q=1"), "https://example.com/?q=1")
+    }
+
+    func testKeepsOtherParametersInOrderIncludingRefAndSource() {
+        XCTAssertEqual(
+            removing("https://example.com/?z=1&utm_source=x&ref=home&a=2&fbclid=y&source=feed&flag&empty="),
+            "https://example.com/?z=1&ref=home&a=2&source=feed&flag&empty="
+        )
+    }
+
+    func testLeavesTheEncodingOfOtherValuesAlone() {
+        XCTAssertEqual(
+            removing("https://example.com/p?token=abc==&q=a%20b+c&check=%E2%9C%93&path=a/b?c&gclid=1"),
+            "https://example.com/p?token=abc==&q=a%20b+c&check=%E2%9C%93&path=a/b?c"
+        )
+    }
+
+    func testKeepsTheFragment() {
+        XCTAssertEqual(removing("https://example.com/?a=1&utm_source=x&fbclid=y#top"), "https://example.com/?a=1#top")
+    }
+
+    func testDropsTheQuestionMarkWhenNothingIsLeft() {
+        XCTAssertEqual(removing("https://example.com/page?utm_source=x&fbclid=y#top"), "https://example.com/page#top")
+    }
+
+    func testALinkWithoutTrackingParametersComesBackUnchanged() {
+        for link in [
+            "https://example.com/?a=1&&b=2&a=1#x?y",
+            "https://example.com/?",
+            "https://Example.COM:8443/a%2Fb;p?utm=1&q=utm_source",
+            "http://example.org",
+        ] {
+            let url = URL(string: link)!
+            XCTAssertEqual(TrackingParameters.removing(from: url), url)
+            XCTAssertEqual(TrackingParameters.removing(from: url).absoluteString, link)
+        }
+    }
+
+    func testLeavesLinksThatAreNotHTTPAlone() {
+        for link in ["mailto:a@example.com?utm_source=x", "ftp://example.com/?utm_source=x", "linkyard://open?utm_source=x"] {
+            XCTAssertEqual(removing(link), link)
+        }
+    }
+
+    func testOnlyCleansLinksWhenTheSettingIsOn() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let links = [URL(string: "https://example.com/?a=1&utm_source=x")!, URL(string: "https://example.org/?fbclid=y")!]
+
+        XCTAssertEqual(TrackingParameters.cleaned(links, in: defaults), links)
+
+        defaults.set(true, forKey: "removeTrackingParameters")
+        XCTAssertEqual(
+            TrackingParameters.cleaned(links, in: defaults).map(\.absoluteString),
+            ["https://example.com/?a=1", "https://example.org/"]
+        )
     }
 }

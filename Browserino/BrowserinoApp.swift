@@ -227,6 +227,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
         }
 
+        processedUrls = TrackingParameters.cleaned(processedUrls)
+
         let sourceContext = SourceRuleContext(application: lastSourceApplication)
         let shouldBypassRules = isCommandKeyPressed()
 

@@ -38,6 +38,7 @@ Linkyard is a tiny link router for macOS. Make it your default browser, and ever
 - 📱 **Apps**: open links for certain sites straight in their Mac app.
 - ⌨️ **Keyboard first**: ↑↓ picks the identity, ←→ the browser, ↵ opens, ⇧↵ opens a private window, ⌥⌘C copies the link, Esc closes. Hold ⌘ while clicking a link to skip your rules.
 - 🎯 **Opens where you look**: at the cursor or in the center of the screen, instantly or with an animation you can preview: Fade, Rise, Zoom, a Dia-style Glow, or one of seven effects, from a burn in reverse to a hologram scan.
+- 🧹 **Clean links**: optionally remove tracking tags such as `utm_source` and `fbclid` from every link before your rules, the picker and the browser see it.
 - 🔎 **Searchable Settings**: find any setting, browser, profile, rule or app from the sidebar search.
 - 🔄 **Updates itself**: Linkyard checks GitHub for a new release once a day and shows what changed; install it then, later, or let Linkyard install updates on its own. From 1.3.0 on, permissions you allowed stay allowed. **Check for Updates…** is in the menu bar.
 - 🔁 **Coming from Browserino?** Linkyard imports your Browserino settings the first time it starts.

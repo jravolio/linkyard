@@ -2,6 +2,11 @@
 
 Linkyard is a modified version of [Browserino](https://github.com/AlexStrNik/Browserino) by Aleksandr Strizhnev, released under the same GPL-3.0 license. This file lists what Linkyard changed.
 
+## Unreleased
+
+### Added
+- Settings → General can remove tracking parameters from links: `utm_source` and every other `utm_` tag, plus click IDs such as `fbclid`, `gclid` and `msclkid`, come out before your rules and the picker see the link. It's off by default.
+
 ## 1.3.2 - 2026-10-31
 
 ### Added
