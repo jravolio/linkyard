@@ -243,23 +243,35 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         )
 
         recentLinks.record(route.received)
-        route.appURLs.forEach(openInDefaultApp)
 
-        for ruleOpen in route.ruleOpens {
-            open(ruleOpen.urls, with: ruleOpen.rule)
-        }
-
+        // The picker closes when it loses focus, so while it's up the other links open behind it. It shows first, so
+        // Arc's script doesn't hold it back.
+        let activates = route.pickerURLs.isEmpty && !isPickerOpen()
         if !route.pickerURLs.isEmpty {
             showPicker(urls: route.pickerURLs, isPreview: false)
         }
+
+        for url in route.appURLs {
+            openInDefaultApp(url, activates: activates)
+        }
+
+        for ruleOpen in route.ruleOpens {
+            open(ruleOpen.urls, with: ruleOpen.rule, activates: activates)
+        }
     }
 
-    func open(_ urls: [URL], with rule: Rule) {
-        BrowserUtil.openURL(urls, app: rule.app, isIncognito: false, profileDirectory: rule.profileDirectory)
+    func open(_ urls: [URL], with rule: Rule, activates: Bool) {
+        BrowserUtil.openURL(urls, app: rule.app, isIncognito: false, profileDirectory: rule.profileDirectory, activates: activates)
     }
 
-    func openInDefaultApp(_ url: URL) {
-        NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration())
+    func openInDefaultApp(_ url: URL, activates: Bool) {
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = activates
+        NSWorkspace.shared.open(url, configuration: configuration)
+    }
+
+    func isPickerOpen() -> Bool {
+        selectorWindow?.isVisible == true
     }
 
     func hasApp(for url: URL) -> Bool {

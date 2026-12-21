@@ -93,6 +93,14 @@ final class BrowserLinkTests: XCTestCase {
     func testAppleScriptStringsEscapeQuotesAndBackslashes() {
         XCTAssertEqual(BrowserUtil.escapeAppleScriptString(#"say "hi" \ bye"#), #"say \"hi\" \\ bye"#)
     }
+
+    func testArcComesForwardOnlyWhenAsked() {
+        let links = [URL(string: "https://example.com")!]
+        for isIncognito in [false, true] {
+            XCTAssertTrue(BrowserUtil.arcScript(links, isIncognito: isIncognito, spaceID: "DEMO-WORK", activates: true).contains("activate"))
+            XCTAssertFalse(BrowserUtil.arcScript(links, isIncognito: isIncognito, spaceID: "DEMO-WORK", activates: false).contains("activate"))
+        }
+    }
 }
 
 final class BrowserScanTests: XCTestCase {
@@ -1243,6 +1251,17 @@ final class DiaAppleEventsTests: XCTestCase {
         XCTAssertEqual(record.forKeyword(AppleEvents.code("kpos"))?.enumCodeValue, AppleEvents.code("end "))
         XCTAssertEqual(record.forKeyword(AppleEvents.code("kobj"))?.descriptorType, AppleEvents.code("obj "))
     }
+
+    func testOpeningBehindThePickerSendsNoActivateEvent() {
+        var events: [String] = []
+        let failed = BrowserUtil.sendDiaURLs(links, profileName: "Work", activates: false) { _, eventID, parameters, _ in
+            events.append(name(eventID, parameters))
+            return NSAppleEventDescriptor.null()
+        }
+
+        XCTAssertEqual(failed, [])
+        XCTAssertEqual(events, ["tab", "tab"])
+    }
 }
 
 final class ShortcutRecordingTests: XCTestCase {
@@ -1493,6 +1512,79 @@ final class RewriteTests: XCTestCase {
     }
 }
 
+final class PickerFocusTests: XCTestCase {
+    private final class RecordingAppDelegate: AppDelegate {
+        private(set) var events: [String] = []
+        var pickerOpen = false
+
+        override func isCommandKeyPressed() -> Bool {
+            false
+        }
+
+        override func hasApp(for url: URL) -> Bool {
+            url.scheme == "slack"
+        }
+
+        override func isPickerOpen() -> Bool {
+            pickerOpen
+        }
+
+        override func openInDefaultApp(_ url: URL, activates: Bool) {
+            events.append("app \(activates ? "in front" : "behind"): \(url.absoluteString)")
+        }
+
+        override func open(_ urls: [URL], with rule: Rule, activates: Bool) {
+            events += urls.map { "rule \(activates ? "in front" : "behind"): \($0.absoluteString)" }
+        }
+
+        override func showPicker(urls: [URL], isPreview: Bool) {
+            events += urls.map { "picker: \($0.absoluteString)" }
+        }
+    }
+
+    private static var neverReleased: [AppDelegate] = []
+    private let suite = "linkyard-tests-\(UUID().uuidString)"
+    private let ruled = "https://example.com/acme"
+    private let unruled = "https://example.org/b"
+    private let slackWeb = "https://app.slack.com/client/T123/C456"
+    private let slackApp = "slack://channel?team=T123&id=C456"
+
+    override func tearDown() {
+        UserDefaults().removePersistentDomain(forName: suite)
+    }
+
+    private func open(_ links: [String], pickerOpen: Bool = false) throws -> [String] {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.set([Rule(regex: #"^https://example\.com/"#, app: URL(fileURLWithPath: "/Applications/Safari.app"))].rawValue, forKey: "rules")
+        defaults.set([Rewrite(pattern: #"^https://app\.slack\.com/client/(T\w+)/(C\w+).*"#, replacement: "slack://channel?team=$1&id=$2")].rawValue, forKey: "rewrites")
+        let delegate = RecordingAppDelegate(defaults: defaults)
+        Self.neverReleased.append(delegate)
+        delegate.pickerOpen = pickerOpen
+        delegate.application(NSApplication.shared, open: try links.map { try XCTUnwrap(URL(string: $0)) })
+        return delegate.events
+    }
+
+    func testALinkARuleOpensBringsItsBrowserForward() throws {
+        XCTAssertEqual(try open([ruled]), ["rule in front: \(ruled)"])
+    }
+
+    func testALinkRewrittenToAnAppBringsTheAppForward() throws {
+        XCTAssertEqual(try open([slackWeb]), ["app in front: \(slackApp)"])
+    }
+
+    func testWithLinksForThePickerTheOthersOpenBehindItOnceItShows() throws {
+        XCTAssertEqual(
+            try open([ruled, slackWeb, unruled]),
+            ["picker: \(unruled)", "app behind: \(slackApp)", "rule behind: \(ruled)"]
+        )
+    }
+
+    func testWhileThePickerIsOpenALinkARuleOpensStaysBehindIt() throws {
+        XCTAssertEqual(try open([ruled], pickerOpen: true), ["rule behind: \(ruled)"])
+        XCTAssertEqual(try open([slackWeb], pickerOpen: true), ["app behind: \(slackApp)"])
+    }
+}
+
 final class RewriteRoutingTests: XCTestCase {
     private final class RecordingAppDelegate: AppDelegate {
         private(set) var opened: [String] = []
@@ -1506,11 +1598,11 @@ final class RewriteRoutingTests: XCTestCase {
             url.scheme == "slack"
         }
 
-        override func openInDefaultApp(_ url: URL) {
+        override func openInDefaultApp(_ url: URL, activates: Bool) {
             opened.append("app: \(url.absoluteString)")
         }
 
-        override func open(_ urls: [URL], with rule: Rule) {
+        override func open(_ urls: [URL], with rule: Rule, activates: Bool) {
             opened += urls.map { "rule: \($0.absoluteString)" }
         }
 
@@ -1572,7 +1664,7 @@ final class RewriteRoutingTests: XCTestCase {
     func testOfSeveralLinksOnlyTheOneRewrittenToSlackSkipsThePicker() throws {
         XCTAssertEqual(
             try open(["https://app.slack.com/client/T123/C456", "https://example.com/acme"], rewrites: [.slack]),
-            ["app: slack://channel?team=T123&id=C456", "picker: https://example.com/acme"]
+            ["picker: https://example.com/acme", "app: slack://channel?team=T123&id=C456"]
         )
     }
 
@@ -1599,7 +1691,7 @@ final class RewriteRoutingTests: XCTestCase {
 
         XCTAssertEqual(
             try open(["https://app.slack.com/client/T123/C456", "https://mobile.example.com/acme", "https://example.org/b"], rewrites: [.slack, .mobileToDesktop], rules: rules),
-            ["app: slack://channel?team=T123&id=C456", "rule: https://example.com/acme", "picker: https://example.org/b"]
+            ["picker: https://example.org/b", "app: slack://channel?team=T123&id=C456", "rule: https://example.com/acme"]
         )
     }
 
@@ -1708,7 +1800,7 @@ final class TrackingParametersRoutingTests: XCTestCase {
     private final class RecordingAppDelegate: AppDelegate {
         private(set) var opened: [String] = []
 
-        override func open(_ urls: [URL], with rule: Rule) {
+        override func open(_ urls: [URL], with rule: Rule, activates: Bool) {
             opened += urls.map { "rule: \($0.absoluteString)" }
         }
 
@@ -1839,7 +1931,7 @@ private final class PickerRecordingAppDelegate: AppDelegate {
     var pickerRequests: [(urls: [URL], isPreview: Bool)] = []
     var ruleOpens: [[URL]] = []
 
-    override func open(_ urls: [URL], with rule: Rule) {
+    override func open(_ urls: [URL], with rule: Rule, activates: Bool) {
         ruleOpens.append(urls)
     }
 
