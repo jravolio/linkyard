@@ -6,8 +6,8 @@
 import AppKit
 
 /// Builds Apple Events by hand. NSAppleScript loads the AppleScript runtime, which keeps ~13 MB resident and takes
-/// ~100 ms the first time, so Dia, which can get a link on every click, is sent raw events instead.
-/// Event and type codes come from the app's scripting dictionary (`sdef /Applications/Dia.app`).
+/// ~100 ms the first time, so Dia and Ardia, which can get a link on every click, are sent raw events instead.
+/// Event and type codes come from the app's scripting dictionary (`sdef /Applications/Dia.app`); Ardia's uses Dia's codes.
 enum AppleEvents {
     static func code(_ string: String) -> FourCharCode {
         string.utf8.reduce(0) { $0 << 8 | FourCharCode($1) }
@@ -32,6 +32,11 @@ enum AppleEvents {
     static func every(_ want: String, of container: NSAppleEventDescriptor) -> NSAppleEventDescriptor {
         var all = code("all ")
         return specifier(want, form: "indx", NSAppleEventDescriptor(descriptorType: code("abso"), bytes: &all, length: 4)!, of: container)
+    }
+
+    /// `<want> id <id>`
+    static func identified(_ want: String, _ id: String, of container: NSAppleEventDescriptor = .null()) -> NSAppleEventDescriptor {
+        specifier(want, form: "ID  ", NSAppleEventDescriptor(string: id), of: container)
     }
 
     static func property(_ name: String, of container: NSAppleEventDescriptor) -> NSAppleEventDescriptor {

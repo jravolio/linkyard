@@ -70,7 +70,7 @@
 	<key>SUEnableAutomaticChecks</key>
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Linkyard controls Arc and Dia to open links in the space or profile you pick.</string>
+	<string>Linkyard controls Arc, Dia and Ardia to open links in the space or profile you pick.</string>
 	<key>UTExportedTypeDeclarations</key>
 	<array>
 		<dict>

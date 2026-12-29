@@ -99,7 +99,6 @@ private struct ProfileSourceSection: View {
         switch source.kind {
         case .dia: return "Linkyard asks Dia for its profiles while Dia is running. Keep the names the same as in Dia."
         case .zenContainers: return "Opening a container needs the “Open external links in a container” add-on in Zen."
-        case .ardia: return "Opening links in a profile requires Command Line in Ardia’s plugin settings."
         default: return nil
         }
     }

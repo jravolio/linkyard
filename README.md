@@ -68,7 +68,7 @@ Download `Linkyard-<version>.zip` from the [latest release](https://github.com/j
 1. Linkyard isn't notarized by Apple, so macOS blocks it the first time. Open **System Settings → Privacy & Security** and click **Open Anyway**. This happens once.
 2. In Linkyard's Settings → **General**, make it your default browser.
 3. Allow **Accessibility** when asked. Rules that look at window titles (like Slack workspaces) need it. Settings → Permissions shows everything Linkyard needs and whether it's allowed.
-4. Allow Linkyard to control **Arc** and **Dia** the first time it opens a link in them. That's how it picks the space or profile.
+4. Allow Linkyard to control **Arc**, **Dia** and **Ardia** the first time it opens a link in them. That's how it picks the space or profile.
 
 ## 🧩 Set up profiles
 
@@ -110,7 +110,7 @@ Zen keeps each identity in a container, and Linkyard opens links in a container 
 <details>
 <summary><b>Ardia</b></summary>
 
-Enable Command Line in Ardia’s Settings → Plugins. Linkyard reads profile names from Ardia’s saved session and uses the command line to open links in the selected profile. After adding a profile, click Detect in Linkyard’s Profiles pane.
+Linkyard reads profile names from Ardia’s saved session and asks Ardia through Apple Events to open links in the selected profile. After adding a profile, click Detect in Linkyard’s Profiles pane.
 
 </details>
 
