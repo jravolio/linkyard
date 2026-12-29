@@ -220,16 +220,6 @@ final class BrowserLinkTests: XCTestCase {
         ])
     }
 
-    func testArdiaOpensEveryLinkInTheSelectedProfileAndOnlyActivatesWhenRequested() {
-        let urls = [URL(string: "https://example.com/a")!, URL(string: "https://example.com/b")!]
-        let background = BrowserUtil.ardiaOperations(urls, profileID: "p-work", activates: false)
-        XCTAssertEqual(background.compactMap { $0["profile"] as? String }, ["p-work", "p-work"])
-        XCTAssertEqual(background.compactMap { $0["urls"] as? [String] }, urls.map { [$0.absoluteString] })
-        let foreground = BrowserUtil.ardiaOperations(urls, profileID: "p-work", activates: true)
-        XCTAssertEqual(foreground.compactMap { $0["op"] as? String }, ["open", "open", "tab.activate"])
-        XCTAssertEqual(foreground.last?["tab"] as? String, "$0")
-    }
-
     func testHeliumIsAPlainChromiumSource() {
         XCTAssertEqual(ChromiumProfileUtil.source(for: ChromiumProfileUtil.heliumBundleID)?.kind, .chromium)
     }
@@ -1248,16 +1238,17 @@ final class AppleEventsBrowserTests: XCTestCase {
         return app
     }
 
-    func testListsDiaAndArcOnceEachAndSkipsOtherBrowsers() throws {
+    func testListsDiaArcAndArdiaOnceEachAndSkipsOtherBrowsers() throws {
         let chrome = try app("Google Chrome", ChromiumProfileUtil.chromeBundleID)
         let dia = try app("Dia", ChromiumProfileUtil.diaBundleID)
         let arc = try app("Arc", ChromiumProfileUtil.arcBundleID)
+        let ardia = try app("Ardia", ChromiumProfileUtil.ardiaBundleID)
         let secondDia = try app("Dia", ChromiumProfileUtil.diaBundleID, in: "Other")
 
-        let found = ChromiumProfileUtil.appleEventsBrowsers(in: [chrome, dia, arc, secondDia])
+        let found = ChromiumProfileUtil.appleEventsBrowsers(in: [chrome, dia, arc, ardia, secondDia])
 
-        XCTAssertEqual(found.map(\.app), [dia, arc])
-        XCTAssertEqual(found.map(\.source.bundleID), [ChromiumProfileUtil.diaBundleID, ChromiumProfileUtil.arcBundleID])
+        XCTAssertEqual(found.map(\.app), [dia, arc, ardia])
+        XCTAssertEqual(found.map(\.source.bundleID), [ChromiumProfileUtil.diaBundleID, ChromiumProfileUtil.arcBundleID, ChromiumProfileUtil.ardiaBundleID])
     }
 
     func testSearchOffersBrowserControlOnlyWhenSuchABrowserIsInstalled() throws {
@@ -1363,6 +1354,14 @@ final class ReorderTests: XCTestCase {
     }
 }
 
+private func eventName(_ eventID: String, _ parameters: [String: NSAppleEventDescriptor]) -> String {
+    switch eventID {
+    case "abFc": return "focus"
+    case "crel": return parameters["kocl"]?.typeCodeValue == AppleEvents.code("DiaT") ? "tab" : "window"
+    default: return eventID
+    }
+}
+
 final class DiaAppleEventsTests: XCTestCase {
     private let links = [URL(string: "https://example.com/1")!, URL(string: "https://example.com/2")!]
 
@@ -1378,18 +1377,11 @@ final class DiaAppleEventsTests: XCTestCase {
         return reply
     }
 
-    private func name(_ eventID: String, _ parameters: [String: NSAppleEventDescriptor]) -> String {
-        guard eventID == "crel" else {
-            return eventID
-        }
-        return parameters["kocl"]?.typeCodeValue == AppleEvents.code("DiaT") ? "tab" : "window"
-    }
-
     func testMakesAWindowFirstWhenDiaHasNone() {
         var events: [String] = []
         var windows: Int32 = 0
         let failed = BrowserUtil.sendDiaURLs(links, profileName: "Work") { _, eventID, parameters, _ in
-            let event = name(eventID, parameters)
+            let event = eventName(eventID, parameters)
             events.append(event)
             switch event {
             case "tab" where windows == 0:
@@ -1411,7 +1403,7 @@ final class DiaAppleEventsTests: XCTestCase {
     func testLinksThatCouldNotOpenAreReturnedWithoutTheOnesThatDid() {
         var tabs = 0
         let failed = BrowserUtil.sendDiaURLs(links, profileName: "Renamed") { _, eventID, parameters, _ in
-            switch name(eventID, parameters) {
+            switch eventName(eventID, parameters) {
             case "tab":
                 tabs += 1
                 if tabs == 2 {
@@ -1441,12 +1433,134 @@ final class DiaAppleEventsTests: XCTestCase {
     func testOpeningBehindThePickerSendsNoActivateEvent() {
         var events: [String] = []
         let failed = BrowserUtil.sendDiaURLs(links, profileName: "Work", activates: false) { _, eventID, parameters, _ in
-            events.append(name(eventID, parameters))
+            events.append(eventName(eventID, parameters))
             return NSAppleEventDescriptor.null()
         }
 
         XCTAssertEqual(failed, [])
         XCTAssertEqual(events, ["tab", "tab"])
+    }
+}
+
+final class ArdiaAppleEventsTests: XCTestCase {
+    private let links = [URL(string: "https://example.com/1")!, URL(string: "https://example.com/2")!]
+    private let noWindowForProfile = NSError(domain: NSOSStatusErrorDomain, code: Int(errAEEventFailed))
+    private let noSuchProfile = NSError(domain: NSOSStatusErrorDomain, code: Int(errAENoSuchObject))
+
+    private func open(activates: Bool = true, failing: (_ event: String, _ sent: [String]) -> NSError? = { _, _ in nil }) -> (left: [URL], events: [String]) {
+        var events: [String] = []
+        let left = BrowserUtil.sendArdiaURLs(links, profileID: "p-work", activates: activates) { _, eventID, parameters, _ in
+            let event = eventName(eventID, parameters)
+            events.append(event)
+            if let error = failing(event, events) {
+                throw error
+            }
+            return NSAppleEventDescriptor.null()
+        }
+        return (left, events)
+    }
+
+    func testShowsTheProfileBeforeMakingEachTabSoEveryLinkLandsInIt() {
+        let result = open()
+        XCTAssertEqual(result.left, [])
+        XCTAssertEqual(result.events, ["actv", "focus", "tab", "focus", "tab"])
+    }
+
+    func testEachTabGetsItsOwnLinkInOrder() {
+        var opened: [String?] = []
+        _ = BrowserUtil.sendArdiaURLs(links, profileID: "p-work") { _, eventID, parameters, _ in
+            if eventName(eventID, parameters) == "tab" {
+                opened.append(parameters["prdt"]?.forKeyword(AppleEvents.code("URL "))?.stringValue)
+            }
+            return NSAppleEventDescriptor.null()
+        }
+        XCTAssertEqual(opened, links.map(\.absoluteString))
+    }
+
+    func testFindsTheProfileByItsIDSoRenamingItInArdiaKeepsRulesWorking() throws {
+        var profile: NSAppleEventDescriptor?
+        _ = BrowserUtil.sendArdiaURLs([links[0]], profileID: "p-work") { _, eventID, parameters, _ in
+            if eventID == "abFc" {
+                profile = parameters["----"]
+            }
+            return NSAppleEventDescriptor.null()
+        }
+
+        let record = try XCTUnwrap(profile?.coerce(toDescriptorType: AppleEvents.code("reco")))
+        XCTAssertEqual(record.forKeyword(AppleEvents.code("want"))?.typeCodeValue, AppleEvents.code("DiaP"))
+        XCTAssertEqual(record.forKeyword(AppleEvents.code("form"))?.enumCodeValue, AppleEvents.code("ID  "))
+        XCTAssertEqual(record.forKeyword(AppleEvents.code("seld"))?.stringValue, "p-work")
+    }
+
+    func testMakesAWindowWhenTheFrontOneCannotShowTheProfile() {
+        let result = open { event, sent in
+            event == "focus" && !sent.contains("window") ? noWindowForProfile : nil
+        }
+        XCTAssertEqual(result.left, [])
+        XCTAssertEqual(result.events, ["actv", "focus", "window", "focus", "tab", "focus", "tab"])
+    }
+
+    func testAMissingProfileReturnsTheLinksWithoutOpeningAWindow() {
+        let result = open { event, _ in event == "focus" ? noSuchProfile : nil }
+        XCTAssertEqual(result.left, links)
+        XCTAssertEqual(result.events, ["actv", "focus"])
+    }
+
+    func testLinksThatDidOpenAreNotReturned() {
+        let result = open { event, sent in
+            event == "tab" && sent.filter { $0 == "tab" }.count == 2 ? noSuchProfile : nil
+        }
+        XCTAssertEqual(result.left, [links[1]])
+    }
+
+    func testALinkArdiaTookButNeverAnsweredForIsNotOpenedTwice() {
+        let timeout = NSError(domain: NSOSStatusErrorDomain, code: Int(errAETimeout))
+        let result = open { event, sent in
+            event == "tab" || sent.filter { $0 == "focus" }.count == 2 ? timeout : nil
+        }
+        XCTAssertEqual(result.events, ["actv", "focus", "tab", "focus"])
+        XCTAssertEqual(result.left, [links[1]])
+    }
+
+    func testOpeningBehindThePickerSendsNoActivateEvent() {
+        XCTAssertEqual(open(activates: false).events, ["focus", "tab", "focus", "tab"])
+    }
+}
+
+final class ProfileErrorTests: XCTestCase {
+    private final class Picker: NSWindow {
+        var isOnScreen = true
+        override var isVisible: Bool { isOnScreen }
+    }
+
+    private func picker() -> Picker {
+        let picker = Picker(contentRect: .zero, styleMask: [], backing: .buffered, defer: true)
+        picker.isReleasedWhenClosed = false
+        return picker
+    }
+
+    func testAnAlertWaitsForThePickerToCloseThenShowsOnce() {
+        let picker = picker()
+        var shown = 0
+        BrowserUtil.whenClosed(picker) { shown += 1 }
+        XCTAssertEqual(shown, 0)
+
+        for _ in 0..<2 {
+            NotificationCenter.default.post(name: NSWindow.willCloseNotification, object: picker)
+        }
+        let settled = expectation(description: "main queue ran")
+        DispatchQueue.main.async { settled.fulfill() }
+        wait(for: [settled], timeout: 1)
+        XCTAssertEqual(shown, 1)
+    }
+
+    func testAnAlertShowsRightAwayWithoutAPickerOnScreen() {
+        let hidden = picker()
+        hidden.isOnScreen = false
+        var shown = 0
+        BrowserUtil.whenClosed(hidden) { shown += 1 }
+        BrowserUtil.whenClosed(nil) { shown += 1 }
+        XCTAssertEqual(shown, 2)
     }
 }
 

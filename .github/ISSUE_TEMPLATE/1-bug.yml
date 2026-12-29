@@ -41,7 +41,7 @@ body:
     id: install
     attributes:
       label: How you installed Linkyard
-      description: A build of your own loses Accessibility and Automation every time it's rebuilt, so window-title rules, Arc and Dia stop working until you allow them again.
+      description: A build of your own loses Accessibility and Automation every time it's rebuilt, so window-title rules and opening links in Arc, Dia or Ardia profiles stop working until you allow them again.
       options:
         - Release zip from GitHub
         - Built from source or run from Xcode

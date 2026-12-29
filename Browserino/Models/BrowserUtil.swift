@@ -217,55 +217,88 @@ class BrowserUtil {
 
     private static func showProfileError(_ browser: String, detail: String) {
         DispatchQueue.main.async {
-            let alert = NSAlert()
-            alert.messageText = "Couldn’t open links in the selected \(browser) profile."
-            alert.informativeText = detail
-            NSApp.activate(ignoringOtherApps: true)
-            alert.runModal()
+            // The alert takes focus, which would close the picker and lose its links.
+            whenClosed(NSApp.windows.first { $0 is BrowserinoWindow }) {
+                let alert = NSAlert()
+                alert.messageText = "Couldn’t open links in the selected \(browser) profile."
+                alert.informativeText = detail
+                NSApp.activate(ignoringOtherApps: true)
+                alert.runModal()
+            }
         }
     }
 
-    private static let ardiaQueue = DispatchQueue(label: "Ardia links", qos: .userInitiated)
+    /// Runs `action` once `picker` closes, or right away when it isn't on screen.
+    static func whenClosed(_ picker: NSWindow?, _ action: @escaping () -> Void) {
+        guard let picker, picker.isVisible else {
+            action()
+            return
+        }
 
-    static func ardiaOperations(_ urls: [URL], profileID: String, activates: Bool) -> [[String: Any]] {
-        var operations: [[String: Any]] = urls.map {
-            ["op": "open", "profile": profileID, "urls": [$0.absoluteString]]
+        var observer: NSObjectProtocol?
+        observer = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: picker, queue: nil) { _ in
+            observer.map(NotificationCenter.default.removeObserver)
+            observer = nil
+            // The picker opens the chosen browser right after it closes, so the alert comes after that.
+            DispatchQueue.main.async(execute: action)
         }
-        if activates && !operations.isEmpty {
-            operations.append(["op": "tab.activate", "tab": "$0"])
-        }
-        return operations
     }
+
+    private static let ardiaQueue = DispatchQueue(label: "Ardia Apple Events", qos: .userInitiated)
 
     private static func openArdiaURLs(_ urls: [URL], app: URL, profileID: String, activates: Bool) {
         ardiaQueue.async {
             launchIfNeeded(app, bundleID: ChromiumProfileUtil.ardiaBundleID, activates: activates)
-            let process = Process()
-            process.executableURL = FileManager.default.homeDirectoryForCurrentUser
-                .appendingPathComponent("Library/Application Support/Ardia/ProgramsV3/cli/current/bin/ardia")
-            process.arguments = ["apply"]
-            let input = Pipe()
-            process.standardInput = input
-            process.standardOutput = FileHandle.nullDevice
-            process.standardError = FileHandle.nullDevice
-            do {
-                let operations = ardiaOperations(urls, profileID: profileID, activates: activates)
-                let data = try JSONSerialization.data(withJSONObject: operations)
-                try process.run()
-                try input.fileHandleForWriting.write(contentsOf: data)
-                try input.fileHandleForWriting.close()
-                process.waitUntilExit()
-                if process.terminationStatus == 0 {
-                    if activates {
-                        NSRunningApplication.runningApplications(withBundleIdentifier: ChromiumProfileUtil.ardiaBundleID)
-                            .first?.activate(options: [])
-                    }
-                    return
-                }
-            } catch {
-                try? input.fileHandleForWriting.close()
+
+            let remaining = sendArdiaURLs(urls, profileID: profileID, activates: activates)
+            if !remaining.isEmpty {
+                NSWorkspace.shared.open(remaining, withApplicationAt: app, configuration: openConfiguration(activates: activates))
+                showProfileError("Ardia", detail: "Linkyard sent them to Ardia without choosing a profile. Check that Linkyard may control Ardia in Settings → Permissions, and detect profiles again if you changed them in Ardia.")
             }
-            showProfileError("Ardia", detail: "Check that Command Line is enabled in Ardia’s plugin settings and detect profiles again in Linkyard.")
+        }
+    }
+
+    /// The events AppleScript sends for `activate` (left out when `activates` is false), `focus profile id …` and `make
+    /// new tab`. Ardia makes tabs only in the profile its front window shows, so each tab shows the profile first.
+    /// Its command line can pick a profile too, but Ardia drops new connections while 8 programs are connected to it.
+    /// Returns the links it couldn't open, which the caller opens in Ardia without picking a profile.
+    static func sendArdiaURLs(
+        _ urls: [URL],
+        profileID: String,
+        activates: Bool = true,
+        send: AppleEventSender = { try AppleEvents.send($0, $1, to: ChromiumProfileUtil.ardiaBundleID, $2, waitsForReply: $3) }
+    ) -> [URL] {
+        func showProfile() throws {
+            _ = try send("DiaT", "abFc", ["----": AppleEvents.identified("DiaP", profileID)], true)
+        }
+
+        var opened = 0
+        do {
+            if activates {
+                _ = try send("misc", "actv", [:], false)
+            }
+            for url in urls {
+                do {
+                    try showProfile()
+                } catch let error as NSError where error.code == Int(errAEEventFailed) {
+                    // There's no window, or the front one is incognito, which can't show a profile.
+                    _ = try send("core", "crel", ["kocl": AppleEvents.type("cwin")], true)
+                    try showProfile()
+                }
+                do {
+                    _ = try send("core", "crel", [
+                        "kocl": AppleEvents.type("DiaT"),
+                        "prdt": AppleEvents.record(["URL ": NSAppleEventDescriptor(string: url.absoluteString)]),
+                    ], true)
+                } catch let error as NSError where error.code == Int(errAETimeout) {
+                    // Ardia has the event and can still open the link, so sending it again could open it twice.
+                }
+                opened += 1
+            }
+            return []
+        } catch {
+            print("Failed to open Ardia with Apple Events: \(error)")
+            return Array(urls[opened...])
         }
     }
 

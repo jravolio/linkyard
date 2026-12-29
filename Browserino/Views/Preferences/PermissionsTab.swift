@@ -48,7 +48,7 @@ struct PermissionsTab: View {
                         PermissionRow(
                             title: "Control \(name)",
                             detail: automationDetail(status, name: name, noun: browser.source.profileNoun),
-                            why: "Linkyard sends \(name) Apple Events to open each link in the \(browser.source.profileNoun) you chose, and to list its \(browser.source.profileLabel). Without this, links still open in \(name), in whichever \(browser.source.profileNoun) it has open.",
+                            why: "Linkyard sends \(name) Apple Events to open each link in the \(browser.source.profileNoun) you chose\(browser.source.kind == .ardia ? "" : ", and to list its \(browser.source.profileLabel)"). Without this, links still open in \(name), in whichever \(browser.source.profileNoun) it has open.",
                             isAllowed: status == .allowed,
                             isAsking: askingBundleIDs.contains(browser.source.bundleID),
                             allow: { allowAutomation(app: browser.app, bundleID: browser.source.bundleID) }

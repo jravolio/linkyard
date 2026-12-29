@@ -44,7 +44,7 @@ struct ChromiumProfileSource: Hashable {
     let kind: ProfileSourceKind
 
     var detectsArcSpaces: Bool { kind == .arc }
-    var usesAppleEvents: Bool { kind == .arc || kind == .dia }
+    var usesAppleEvents: Bool { kind == .arc || kind == .dia || kind == .ardia }
     var profileNoun: String { String(profileLabel.dropLast()) }
 }
 

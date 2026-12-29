@@ -2,6 +2,14 @@
 
 Linkyard is a modified version of [Browserino](https://github.com/AlexStrNik/Browserino) by Aleksandr Strizhnev, released under the same GPL-3.0 license. This file lists what Linkyard changed.
 
+## Unreleased
+
+### Changed
+- Linkyard opens links in an Ardia profile through Apple Events instead of Ardia's command line, so the Command Line plugin isn't needed. macOS asks once whether Linkyard may control Ardia; Settings → Permissions shows the answer.
+
+### Fixed
+- Links for an Ardia profile open in that profile while many programs, such as coding agents, are connected to Ardia. It refused Linkyard's command then, and the link was lost. When Ardia can't show the profile, the link still opens in Ardia and Linkyard says what to check.
+
 ## 1.4.0 - 2026-12-21
 
 ### Added
